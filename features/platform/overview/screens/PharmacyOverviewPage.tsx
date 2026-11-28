@@ -121,7 +121,7 @@ export async function PharmacyOverviewPage() {
         <header className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
             <h1 className="text-lg font-semibold tracking-tight text-foreground">Overview</h1>
-            <StatusText tone={urgent ? 'danger' : attention.length ? 'warn' : 'ok'}>{urgent ? `${urgent} urgent` : attention.length ? `${attention.length} waiting` : 'All queues clear'}</StatusText>
+            <StatusText tone={urgent ? 'danger' : attention.length ? 'warn' : 'ok'}>{urgent ? `${urgent} urgent` : attention.length ? `${attention.length} waiting` : queues.length ? 'All queues clear' : 'No work queues for your role'}</StatusText>
           </div>
           <div className="flex flex-wrap gap-2">
             {can('prescriptions') && <Link href={`${basePath}/platform/prescriptions/intake`} className={buttonClass}>New prescription</Link>}
@@ -141,10 +141,10 @@ export async function PharmacyOverviewPage() {
                 <td className="w-px whitespace-nowrap px-3 py-1.5 text-right"><Link href={entry.href} className={buttonClass}>{entry.action}</Link></td>
               </tr>)}</tbody>
             </table></div>
-            : <Callout tone="muted" title="Nothing needs attention">Every queue below is clear.</Callout>}
+            : <Callout tone="muted" title="Nothing needs attention">{queues.length ? 'Every queue below is clear.' : 'Your role has no work queues.'}</Callout>}
         </section>
 
-        <section aria-labelledby="overview-queues">
+        {queues.length > 0 && <section aria-labelledby="overview-queues">
           <h2 id="overview-queues" className="mb-2 text-[13px] font-semibold text-foreground">Queues</h2>
           <div className="relative overflow-x-auto rounded-[6px] border border-border bg-card"><table className="rx-stack w-full min-w-[760px] border-collapse text-[13px]">
             <thead className="bg-muted/50"><tr className="border-b border-border"><th scope="col" className={th}>Queue</th><th scope="col" className={`${th} text-right`}>Records</th><th scope="col" className={th}>Lead</th><th scope="col" className={th}>Also</th><th scope="col" className={th}>State</th><th scope="col" className={th}><span className="sr-only">Actions</span></th></tr></thead>
@@ -157,7 +157,7 @@ export async function PharmacyOverviewPage() {
               <td className="rx-stack-actions px-3 py-1.5 text-right"><div className="inline-flex gap-1.5">{queue.action && <Link href={queue.action.href} className={buttonClass}>{queue.action.label}</Link>}<RaisedLink href={queue.href}>Open<ChevronRight aria-hidden="true" className="size-3.5" /></RaisedLink></div></td>
             </tr>)}</tbody>
           </table></div>
-        </section>
+        </section>}
 
         <section aria-labelledby="overview-more">
           <h2 id="overview-more" className="mb-2 text-[13px] font-semibold text-foreground">Records and settings</h2>

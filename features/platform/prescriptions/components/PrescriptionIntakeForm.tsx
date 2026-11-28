@@ -44,7 +44,7 @@ export function PrescriptionIntakeForm({ options }: { options: PharmacyPrescript
       organizationId, locationId, patientId, prescriberId, prescriptionNumber, source, writtenAt, expiresAt,
       items: [{ productId, medicationName, sig, quantity, refillsAuthorized: refills, substitutionAllowed: false }],
       reason, attested,
-    })).then((result) => setMessage(`Prescription recorded (${String(result.status).replaceAll('_', ' ')}).`)).catch((cause) => setError(cause instanceof Error ? cause.message : 'Intake failed')))
+    })).then((result) => setMessage(`Prescription recorded (${String(result.status).replaceAll('_', ' ')}).`)).catch((cause) => setError(cause instanceof Error ? cause.message : 'The prescription could not be recorded. Try again.')))
   }
 
   const ready = organizationId && locationId && patientId && prescriberId && productId && prescriptionNumber.trim() && source && writtenAt && expiresAt && new Date(expiresAt).getTime() > new Date(writtenAt).getTime() && medicationName.trim() && sig.trim() && quantity > 0 && reason.trim().length >= 8 && attested
@@ -54,11 +54,11 @@ export function PrescriptionIntakeForm({ options }: { options: PharmacyPrescript
     <label className="text-sm">Patient<OptionSelect value={patientId} onValueChange={(value) => setPatientId(value)} className="mt-2"><option value="">Select</option>{options.patients.filter((entry) => entry.scopeId === organizationId).map((entry) => <option key={entry.id} value={entry.id}>{entry.label} · {entry.detail}</option>)}</OptionSelect></label>
     <label className="text-sm">Prescriber<OptionSelect value={prescriberId} onValueChange={(value) => setPrescriberId(value)} className="mt-2"><option value="">Select</option>{options.prescribers.filter((entry) => entry.scopeId === organizationId).map((entry) => <option key={entry.id} value={entry.id}>{entry.label} · {entry.detail}</option>)}</OptionSelect></label>
     <label className="text-sm">Prescription number<Input value={prescriptionNumber} onChange={(event) => setPrescriptionNumber(event.target.value)} className="mt-2" /></label>
-    <label className="text-sm">Source<OptionSelect value={source} onValueChange={(value) => setSource(value)} className="mt-2"><option value="paper">Paper</option><option value="phone">Phone</option></OptionSelect><span className="mt-1 block text-xs text-muted-foreground">Transfers use the consent and pharmacist-acceptance workflow. eRx remains provider- and certification-blocked.</span></label>
+    <label className="text-sm">Source<OptionSelect value={source} onValueChange={(value) => setSource(value)} className="mt-2"><option value="paper">Paper</option><option value="phone">Phone</option></OptionSelect><span className="mt-1 block text-xs text-muted-foreground">Paper and phone prescriptions are entered here. Electronic prescriptions are not received yet.</span></label>
     <label className="text-sm">Written date<PlatformDateInput value={writtenAt} max={relativeDateInput(0, pharmacyDay)} onChange={(value) => setWrittenAt(value)} className="mt-2" /></label>
     <label className="text-sm">Expiration date<PlatformDateInput value={expiresAt} min={writtenAt || relativeDateInput(0, pharmacyDay)} onChange={(value) => setExpiresAt(value)} className="mt-2" /></label>
     <label className="text-sm">Product<OptionSelect value={productId} onValueChange={(value) => { setProductId(value); const selected = products.find((entry) => entry.id === value); if (selected) setMedicationName(selected.label) }} className="mt-2"><option value="">Select</option>{products.map((entry) => <option key={entry.id} value={entry.id}>{entry.label} · {entry.detail}</option>)}</OptionSelect></label>
-    <label className="text-sm">Medication snapshot<Input value={medicationName} onChange={(event) => setMedicationName(event.target.value)} className="mt-2" /></label>
+    <label className="text-sm">Medication as written<Input value={medicationName} onChange={(event) => setMedicationName(event.target.value)} className="mt-2" /></label>
     <label className="text-sm">Directions<Input value={sig} onChange={(event) => setSig(event.target.value)} className="mt-2" /></label>
     <label className="text-sm">Quantity<Input type="number" min={1} value={quantity} onChange={(event) => setQuantity(Number(event.target.value))} className="mt-2" /></label>
     <label className="text-sm">Authorized refills<Input type="number" min={0} value={refills} onChange={(event) => setRefills(Number(event.target.value))} className="mt-2" /></label>
