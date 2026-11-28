@@ -36,7 +36,7 @@ export function ProductGrid({ locationId, orderingEnabled, initialPage, initialS
   return <section id="products" aria-labelledby="products-title" className="scroll-mt-4 px-4 py-6 sm:px-8 lg:py-8 xl:px-16">
     <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
       <h1 id="products-title" className="rx-display flex items-baseline gap-3 text-[2rem] sm:text-[2.5rem]">{title}<span className="rx-num font-sans text-[15px] text-muted-foreground">{totalCount} {totalCount === 1 ? 'product' : 'products'}</span></h1>
-      <form role="search" onSubmit={(event) => { event.preventDefault(); load(search.trim(), null) }} className="relative w-full sm:max-w-md">
+      <form role="search" onSubmit={(event) => { event.preventDefault(); load(search.trim(), null) }} className="relative w-full sm:max-w-md lg:hidden">
         <label className="block">
           <span className="sr-only">Search products</span>
           <input type="search" value={search} onChange={(event) => setSearch(event.target.value)} maxLength={100} placeholder="Search for products by name, brand, or keyword…" className="h-11 w-full rounded-2xl border border-input bg-card pl-4 pr-11 text-[15px] outline-none placeholder:text-muted-foreground focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-primary/15" />
