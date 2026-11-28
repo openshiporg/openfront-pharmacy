@@ -62,9 +62,9 @@ export function PrescriptionIntakeForm({ options }: { options: PharmacyPrescript
     <label className="text-sm">Directions<Input value={sig} onChange={(event) => setSig(event.target.value)} className="mt-2" /></label>
     <label className="text-sm">Quantity<Input type="number" min={1} value={quantity} onChange={(event) => setQuantity(Number(event.target.value))} className="mt-2" /></label>
     <label className="text-sm">Authorized refills<Input type="number" min={0} value={refills} onChange={(event) => setRefills(Number(event.target.value))} className="mt-2" /></label>
-    <label className="text-sm sm:col-span-2">Source-verification reason<Input value={reason} onChange={(event) => setReason(event.target.value)} placeholder="Describe the source evidence reviewed by the authorized pharmacist" className="mt-2" /></label>
-    <label className="flex items-start gap-3 text-sm sm:col-span-2"><input type="checkbox" checked={attested} onChange={(event) => setAttested(event.target.checked)} className="mt-1" /><span>I am the organization-authorized pharmacist recording this source review. I verified the source and dates under the operator’s procedure; this software does not validate licensure or make a clinical decision.</span></label>
-    <div className="sm:col-span-2"><Button disabled={pending || !ready} onClick={submit}>Record prescription intake</Button></div>
+    <label className="text-sm sm:col-span-2">How it was verified<Input value={reason} onChange={(event) => setReason(event.target.value)} placeholder="e.g. Paper prescription seen at the counter" className="mt-2" /></label>
+    <label className="flex items-start gap-3 text-sm sm:col-span-2"><input type="checkbox" checked={attested} onChange={(event) => setAttested(event.target.checked)} className="mt-1" /><span>I am the pharmacist who checked this prescription and its dates against the original. My name is saved with it.</span></label>
+    <div className="sm:col-span-2"><Button disabled={pending || !ready} onClick={submit}>Save prescription</Button></div>
     {message && <p className="rounded-[5px] bg-teal-50 p-3 text-sm text-teal-800 sm:col-span-2">{message}</p>}
     {error && <p className="rounded-[5px] bg-red-50 p-3 text-sm text-red-800 sm:col-span-2">{error}</p>}
   </div>

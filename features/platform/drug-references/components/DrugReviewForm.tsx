@@ -33,7 +33,7 @@ export function DrugReviewForm({ drugReferenceId, organizations }: { drugReferen
     })
   }
 
-  if (!organizations.length) return <Callout tone="muted">Organization-wide membership required.</Callout>
+  if (!organizations.length) return <Callout tone="muted">Only staff with access to the whole pharmacy can change this.</Callout>
   return <form onSubmit={submit} className="grid gap-4">
     {organizations.length > 1 && <Track label="Organization">{organizations.map((entry) => <Pill key={entry.id} active={organizationId === entry.id} onClick={() => setOrganizationId(entry.id)}>{entry.name}</Pill>)}</Track>}
     <div className="flex flex-wrap gap-4">

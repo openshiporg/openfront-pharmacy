@@ -94,7 +94,7 @@ export async function PharmacyOverviewPage() {
   const attention: Array<{ label: string; count: number; tone: DotTone; href: string; action: string }> = [
     { label: 'Class I recalls open', count: recClassOne, tone: 'danger' as const, href: `${basePath}/platform/recalls`, action: 'Review' },
     { label: 'Lots on recall', count: lotsRecall, tone: 'danger' as const, href: `${basePath}/platform/inventory`, action: 'Review' },
-    { label: 'Cold-chain evidence missing', count: lotsColdChain, tone: 'danger' as const, href: `${basePath}/platform/inventory`, action: 'Review' },
+    { label: 'Cold-chain record missing', count: lotsColdChain, tone: 'danger' as const, href: `${basePath}/platform/inventory`, action: 'Review' },
     { label: 'Orders with a payment issue', count: ordPayment, tone: 'danger' as const, href: `${basePath}/platform/orders`, action: 'Resolve' },
     { label: 'Prescriptions awaiting pharmacist review', count: rxReview, tone: 'warn' as const, href: `${basePath}/platform/prescriptions`, action: 'Review' },
     { label: 'Online prescription requests', count: onlineRequests, tone: 'warn' as const, href: `${basePath}/platform/requests`, action: 'Review' },

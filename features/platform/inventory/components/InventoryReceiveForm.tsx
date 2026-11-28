@@ -137,7 +137,7 @@ export function InventoryReceiveForm({ options, initialProductWorklist }: { opti
       <label className="flex items-start gap-3 text-sm sm:col-span-2"><input type="checkbox" checked={temperatureLogReviewed} onChange={(event) => setTemperatureLogReviewed(event.target.checked)} className="mt-1" />The shipment temperature log was reviewed and stayed in range.</label>
     </fieldset> : <p className="rounded-[5px] bg-muted p-3 text-sm text-muted-foreground sm:col-span-2">Room-temperature product. Cold-chain products ask for their storage range here.</p>}
     <label className="text-sm sm:col-span-2">Receiving reason<Input value={reason} onChange={(event) => setReason(event.target.value)} className="mt-2" /></label>
-    <label className="flex items-start gap-3 text-sm sm:col-span-2"><input type="checkbox" checked={attested} onChange={(event) => setAttested(event.target.checked)} className="mt-1" />I am the authorized human recording this receipt and attest that the source evidence was reviewed.</label>
+    <label className="flex items-start gap-3 text-sm sm:col-span-2"><input type="checkbox" checked={attested} onChange={(event) => setAttested(event.target.checked)} className="mt-1" />I checked this delivery against the supplier paperwork. My name is saved with the receipt.</label>
     <div className="sm:col-span-2"><Button disabled={pending || !ready} onClick={submit}>Record inventory receipt</Button></div>
     {message && <p className="rounded-[5px] bg-teal-50 p-3 text-sm text-teal-800 sm:col-span-2">{message}</p>}
     {error && <p className="rounded-[5px] bg-red-50 p-3 text-sm text-red-800 sm:col-span-2">{error}</p>}

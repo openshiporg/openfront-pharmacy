@@ -14,10 +14,10 @@ const inventoryStatuses = [
 ] as const
 
 function inventoryDecision(lot: PharmacyInventoryLotProjection) {
-  if (lot.activeRecallCount > 0) return { label: 'Review recall-linked lot', hint: 'Open the lot evidence before any quarantine or physical disposition decision.' }
-  if (lot.openExcursionCount > 0) return { label: 'Resolve excursion evidence', hint: 'Review the reported excursion; no release eligibility is inferred in the queue.' }
-  if (lot.quantityQuarantined > 0 || ['quarantined', 'hold'].includes(lot.status)) return { label: 'Review quarantine state', hint: 'Confirm current custody and movement evidence before an authorized adjustment.' }
-  return { label: 'Review count decision', hint: 'Inspect immutable movement evidence before recording an authorized inventory adjustment.' }
+  if (lot.activeRecallCount > 0) return { label: 'Check recalled lot', hint: 'This lot is under a recall. Open it before moving or selling any of it.' }
+  if (lot.openExcursionCount > 0) return { label: 'Resolve temperature excursion', hint: 'A temperature excursion was logged. Review it before this lot is used.' }
+  if (lot.quantityQuarantined > 0 || ['quarantined', 'hold'].includes(lot.status)) return { label: 'Review quarantined stock', hint: 'Some of this lot is set aside. Check where it is before adjusting it.' }
+  return { label: 'Count or adjust', hint: 'Check the stock history before changing the count.' }
 }
 
 export async function InventoryControlPage({ searchParams }: { searchParams?: Promise<Record<string, string | string[] | undefined>> }) {
@@ -36,7 +36,7 @@ export async function InventoryControlPage({ searchParams }: { searchParams?: Pr
       lot.activeRecallCount > 0 ? plural(lot.activeRecallCount, 'active recall link') : '',
       lot.openExcursionCount > 0 ? plural(lot.openExcursionCount, 'open excursion') : '',
       lot.quantityQuarantined > 0 ? `${lot.quantityQuarantined} unit(s) quarantined` : '',
-      lot.coldChainRequired ? (lot.coldChainEvidenceComplete ? 'Cold-chain lot' : 'Cold-chain evidence missing') : '',
+      lot.coldChainRequired ? (lot.coldChainEvidenceComplete ? 'Cold-chain lot' : 'Cold-chain record missing') : '',
     ].filter(Boolean)
     const statePriority: WorkflowPriority = ['recalled', 'expired'].includes(lot.status) || lot.activeRecallCount > 0 || (lot.coldChainRequired && !lot.coldChainEvidenceComplete) ? 'critical' : ['quarantined', 'hold'].includes(lot.status) || lot.openExcursionCount > 0 ? 'attention' : 'routine'
     const priority = strongestPriority(statePriority, expiry.priority)

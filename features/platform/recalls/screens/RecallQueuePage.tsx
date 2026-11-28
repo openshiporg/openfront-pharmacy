@@ -4,13 +4,13 @@ import { WorkflowQueuePage, type WorkflowPriority } from '@/features/platform/co
 import { reportedAge, strongestPriority } from '@/features/platform/components/workflowQueue'
 
 function recallDecision(recall: PharmacyRecallQueueProjection) {
-  if (!recall.approvalRecorded) return { label: 'Review source approval', hint: 'Confirm the named source and authorized human approval before acting on the reported classification.' }
-  if (recall.status === 'active') return { label: 'Quarantine affected lots', hint: 'Review current custody and record the controlled quarantine decision in the recall task.' }
-  if (recall.quarantinedLotCount < recall.affectedLotCount) return { label: 'Review lot protection gap', hint: 'Inspect the current lot state before any authorized quarantine or physical disposition decision.' }
-  if (recall.unresolvedExposureCount > 0) return { label: 'Record exposure outreach', hint: 'Record operator-performed outreach evidence; the software does not infer patient contact or outcome.' }
-  if (recall.status === 'quarantined') return { label: 'Record physical lot disposition', hint: 'Review each protected lot and record its physical disposition before recall closure.' }
-  if (recall.status === 'resolved') return { label: 'Review closure evidence', hint: 'Confirm the recorded lot disposition and exposure outcomes before the authorized closure decision.' }
-  return { label: 'Review recall evidence', hint: 'Inspect the current server state and preserved decision trail.' }
+  if (!recall.approvalRecorded) return { label: 'Confirm the recall notice', hint: 'Check the notice against its source and record who approved it.' }
+  if (recall.status === 'active') return { label: 'Quarantine affected lots', hint: 'Pull the affected lots off the shelf and mark them quarantined.' }
+  if (recall.quarantinedLotCount < recall.affectedLotCount) return { label: 'Quarantine remaining lots', hint: 'Some affected lots are not quarantined yet.' }
+  if (recall.unresolvedExposureCount > 0) return { label: 'Contact affected patients', hint: 'Record each patient you reached and what was agreed.' }
+  if (recall.status === 'quarantined') return { label: 'Record what happened to each lot', hint: 'Returned, destroyed or released: record it for each lot before closing.' }
+  if (recall.status === 'resolved') return { label: 'Close the recall', hint: 'Every lot and patient is accounted for. Review and close.' }
+  return { label: 'Review recall', hint: 'Open the recall to see its lots, patients and history.' }
 }
 
 export async function RecallQueuePage({ searchParams }: { searchParams?: Promise<Record<string, string | string[] | undefined>> }) {
@@ -20,7 +20,7 @@ export async function RecallQueuePage({ searchParams }: { searchParams?: Promise
   const worklist = response.success ? response.data.pharmacyRecallWorklist : null
   const items = worklist ? worklist.items.map((recall) => {
     const exceptions = [
-      !recall.approvalRecorded ? 'Authorized source approval is not recorded' : '',
+      !recall.approvalRecorded ? 'Approval not recorded' : '',
       recall.quarantinedLotCount < recall.affectedLotCount ? `${recall.affectedLotCount - recall.quarantinedLotCount} affected lot(s) not reported quarantined` : '',
       recall.unresolvedExposureCount > 0 ? `${recall.unresolvedExposureCount} dispensed exposure(s) require recorded outreach` : '',
       !recall.source ? 'Recall source missing' : '',
@@ -38,7 +38,7 @@ export async function RecallQueuePage({ searchParams }: { searchParams?: Promise
       subtitle: recall.reason,
       state: recall.status,
       priority,
-      priorityLabel: priority === 'critical' ? 'Highest recall priority' : recall.status === 'closed' ? 'Closed evidence' : 'Active recall',
+      priorityLabel: priority === 'critical' ? 'Highest recall priority' : recall.status === 'closed' ? 'Closed' : 'Active recall',
       ageLabel: reportedAge(recall.initiatedAt),
       sortValue: new Date(recall.initiatedAt).getTime(),
       location: recall.locationName || 'Organization-wide',

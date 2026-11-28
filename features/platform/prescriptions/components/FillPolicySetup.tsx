@@ -17,7 +17,7 @@ export function FillPolicySetup({ organizations }: { organizations: PharmacyTask
     if (organizationId) unwrapAction(loadFillPolicyAction(organizationId)).then(value => { if (active) setReadback(value) }).catch(cause => { if (active) setError(cause instanceof Error ? cause.message : 'Policy readback unavailable') })
     return () => { active = false }
   }, [organizationId])
-  if (!organizations.length) return <p>Organization-wide membership required.</p>
+  if (!organizations.length) return <p>Only staff with access to the whole pharmacy can change this.</p>
   return <section className="space-y-4">
         {organizations.length > 1 && <label className="block text-sm">Organization<OptionSelect value={organizationId} onValueChange={(value) => setOrganizationId(value)} className="mt-2">{organizations.map(org => <option key={org.id} value={org.id}>{org.label}</option>)}</OptionSelect></label>}
     {readback && <><p className="flex items-baseline gap-2 text-sm font-medium"><Dot tone={readback.configured ? 'ok' : 'warn'} />{readback.configured ? `Configured · ${readback.version}` : 'Not configured'}</p><PrescriptionFillWorkbench key={organizationId} prescriptionId="" setupOnly onPolicyRecorded={() => unwrapAction(loadFillPolicyAction(organizationId)).then(setReadback).catch(cause => setError(cause instanceof Error ? cause.message : "Policy readback unavailable"))} workbench={{ organizationId, policyConfigured: readback.configured, canConfigure: true, items: [], fills: [], totalCount: 0, hasMore: false }} /></>}

@@ -12,9 +12,9 @@ export function reportedAge(value?: string | null, now = Date.now()) {
 }
 
 export function expiryContext(value?: string | null, now = Date.now()): { label: string; priority: WorkflowPriority; exception?: string } {
-  if (!value) return { label: 'Expiration not reported', priority: 'attention', exception: 'Expiration evidence is missing' }
+  if (!value) return { label: 'Expiration not reported', priority: 'attention', exception: 'Expiry date missing' }
   const timestamp = new Date(value).getTime()
-  if (!Number.isFinite(timestamp)) return { label: 'Expiration not reported', priority: 'attention', exception: 'Expiration evidence is invalid' }
+  if (!Number.isFinite(timestamp)) return { label: 'Expiration not reported', priority: 'attention', exception: 'Expiry date not valid' }
   const days = Math.ceil((timestamp - now) / 86_400_000)
   if (days < 0) return { label: `Expired ${Math.abs(days)}d ago`, priority: 'critical', exception: 'Lot is past its reported expiration date' }
   if (days <= 60) return { label: `Expires in ${days}d`, priority: 'attention', exception: 'Lot expires within 60 days' }

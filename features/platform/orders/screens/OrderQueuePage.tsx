@@ -31,13 +31,13 @@ const paymentLabel = (value: string) => PAYMENT_LABELS[value] || value.replaceAl
 function orderDecision(fulfillmentStatus: string, paymentStatus: string, orderStatus: string) {
   if (orderStatus === 'completed' || fulfillmentStatus === 'handed_off') return { label: 'Completed', hint: '' }
   if (orderStatus === 'cancelled') return { label: 'Cancelled', hint: '' }
-  if (paymentStatus === 'payment_failed') return { label: 'Resolve payment exception', hint: 'Review the recorded cash/payment evidence before any fulfillment transition.' }
+  if (paymentStatus === 'payment_failed') return { label: 'Fix payment', hint: 'The payment failed. Sort it out before preparing the order.' }
   if (paymentStatus === 'refunded') return { label: 'Close refunded order', hint: 'The payment was refunded in full; record the cancellation instead of preparing it.' }
-  if (paymentStatus === 'refund_pending') return { label: 'Review refund evidence', hint: 'Complete the operator-authorized refund review; provider settlement is not implied.' }
-  if (fulfillmentStatus === 'pending') return { label: 'Start pickup preparation', hint: 'Review immutable lines and prescription dependencies before recording preparation.' }
-  if (['preparing', 'in_progress'].includes(fulfillmentStatus)) return { label: 'Review pickup readiness', hint: 'Confirm every line and required pharmacist decision before advancing fulfillment.' }
-  if (['ready', 'ready_for_pickup'].includes(fulfillmentStatus)) return { label: 'Confirm pickup handoff', hint: 'Record the authorized physical handoff in the deep-confirmation task.' }
-  return { label: 'Review order task', hint: 'Review current payment and fulfillment state; the server determines available transitions.' }
+  if (paymentStatus === 'refund_pending') return { label: 'Check refund', hint: 'A refund was started and has not finished yet.' }
+  if (fulfillmentStatus === 'pending') return { label: 'Start preparing', hint: 'Check the items and any prescriptions on the order, then start preparing.' }
+  if (['preparing', 'in_progress'].includes(fulfillmentStatus)) return { label: 'Finish preparing', hint: 'Check every item is packed, then mark the order ready.' }
+  if (['ready', 'ready_for_pickup'].includes(fulfillmentStatus)) return { label: 'Hand to customer', hint: 'Ready and waiting. Mark it picked up when the customer collects it.' }
+  return { label: 'Review order', hint: 'Open the order to see what it needs.' }
 }
 
 export async function OrderQueuePage({ searchParams }: { searchParams?: Promise<Record<string, string | string[] | undefined>> }) {

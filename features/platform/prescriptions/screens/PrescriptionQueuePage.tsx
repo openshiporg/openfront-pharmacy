@@ -7,19 +7,19 @@ import { plural } from '@/features/platform/lib/plural'
 import { willCallDays, willCallException } from '@/features/pharmacy/will-call'
 
 const decisionByStatus: Record<string, { label: string; hint: string }> = {
-  draft: { label: 'Complete intake triage', hint: 'Review the reported source, patient, prescriber, and item evidence before recording a pharmacist decision.' },
-  pending_review: { label: 'Review prescription', hint: 'Inspect source, identity, prescriber, and fill-specific safety evidence before recording a pharmacist decision.' },
-  needs_information: { label: 'Resolve missing evidence', hint: 'Identify the reported evidence gap; no approval or dispense decision is implied.' },
-  approved: { label: 'Review dispense readiness', hint: 'Confirm current safety review and eligible lot evidence before preparing a fill.' },
-  ready_to_dispense: { label: 'Confirm dispensing decision', hint: 'Complete the authorized human confirmation and current server eligibility checks.' },
-  partially_dispensed: { label: 'Review remaining fill', hint: 'Review the recorded fill evidence and current server eligibility before any further dispensing decision.' },
+  draft: { label: 'Finish intake', hint: 'Check the patient, prescriber and item, then send it for pharmacist review.' },
+  pending_review: { label: 'Review prescription', hint: 'Check the prescription, the patient and the prescriber, then approve or ask for more.' },
+  needs_information: { label: 'Get missing information', hint: 'Something is missing. Nothing is approved or dispensed until it is added.' },
+  approved: { label: 'Prepare the fill', hint: 'Do the safety review and pick a lot in stock.' },
+  ready_to_dispense: { label: 'Dispense', hint: 'Confirm the fill and dispense it.' },
+  partially_dispensed: { label: 'Fill the rest', hint: 'Part of this was dispensed. Review what is left before filling more.' },
   ready_for_pickup: { label: 'Will-call: hand off or return', hint: 'Filled and labelled. Record the cash pickup at the counter, or return it to stock if it was not collected.' },
-  fill_closed: { label: 'Review released fill', hint: 'Unused quantity was released; consumed entitlement is not restored. Review lineage before any further fill.' },
-  dispensed: { label: 'Review completed record', hint: 'Inspect the preserved dispensing, payment, and label evidence; no further fill is inferred.' },
-  refill_requested: { label: 'Review refill request', hint: 'Review the linked refill request and its current authorization evidence; the software does not authorize another fill.' },
-  transfer_requested: { label: 'Review transfer evidence', hint: 'Review the linked transfer request and its recorded consent/source evidence.' },
-  rejected: { label: 'Review closed record', hint: 'Inspect the recorded rejection evidence; the queue does not reopen a terminal workflow.' },
-  cancelled: { label: 'Review closed record', hint: 'Inspect the recorded cancellation evidence; the queue does not reopen a terminal workflow.' },
+  fill_closed: { label: 'Review closed fill', hint: 'The unused quantity went back to stock. Check the history before another fill.' },
+  dispensed: { label: 'Completed', hint: 'Dispensed. The label, payment and fill record are kept here.' },
+  refill_requested: { label: 'Review refill request', hint: 'Check the refill request and the refills left before filling again.' },
+  transfer_requested: { label: 'Review transfer', hint: 'Check the transfer request and the details from the other pharmacy.' },
+  rejected: { label: 'Closed', hint: 'Rejected. The reason is on the record; it cannot be reopened.' },
+  cancelled: { label: 'Closed', hint: 'Cancelled. The reason is on the record; it cannot be reopened.' },
 }
 
 export async function PrescriptionQueuePage({ searchParams }: { searchParams?: Promise<Record<string, string | string[] | undefined>> }) {
@@ -43,10 +43,10 @@ export async function PrescriptionQueuePage({ searchParams }: { searchParams?: P
     const statePriority: WorkflowPriority = prescription.status === 'expired' ? 'critical' : ['pending_review', 'needs_information', 'on_hold'].includes(prescription.status) || Boolean(prescription.openRefillCount || prescription.openTransferCount) ? 'attention' : 'routine'
     const priority = strongestPriority(statePriority, exceptions.length ? 'attention' : 'routine')
     const decision = prescription.status === 'dispensed' && prescription.openRefillCount
-      ? { label: 'Review refill request', hint: 'Review the linked refill request and current authorization evidence; the software does not authorize another fill.' }
+      ? { label: 'Review refill request', hint: 'Check the refill request and the refills left before filling again.' }
       : prescription.status === 'dispensed' && prescription.openTransferCount
-        ? { label: 'Review transfer request', hint: 'Review the linked transfer request and its recorded consent/source evidence.' }
-        : decisionByStatus[prescription.status] || { label: 'Review controlled task', hint: 'Review the current server state and available authorized decisions; the queue does not infer permission.' }
+        ? { label: 'Review transfer request', hint: 'Check the transfer request and the details from the other pharmacy.' }
+        : decisionByStatus[prescription.status] || { label: 'Review', hint: 'Open the prescription to see what it needs.' }
     const finished = ['dispensed', 'fill_closed', 'rejected', 'cancelled'].includes(prescription.status) && !prescription.openRefillCount && !prescription.openTransferCount
     const closedOn = prescription.closedAt ? formatDay(prescription.closedAt) : ''
     return {

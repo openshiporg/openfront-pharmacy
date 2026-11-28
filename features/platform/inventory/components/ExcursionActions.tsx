@@ -91,7 +91,7 @@ export function RecordExcursion({ lot }: { lot: PharmacyInventoryLotTaskProjecti
       <label className="text-sm">Started<PlatformDateTimeInput value={startedAt} onChange={setStartedAt} className="mt-2" aria-label="Excursion started" /></label>
       <label className="text-sm">Ended (optional)<PlatformDateTimeInput value={endedAt} onChange={setEndedAt} className="mt-2" aria-label="Excursion ended" /></label>
       <label className="text-sm sm:col-span-2">What happened<Input value={reason} onChange={(event) => setReason(event.target.value)} className="mt-2" /></label>
-      <label className="flex items-start gap-3 text-sm sm:col-span-2"><input type="checkbox" checked={attested} onChange={(event) => setAttested(event.target.checked)} className="mt-1" />I am the authorized human logging this excursion.</label>
+      <label className="flex items-start gap-3 text-sm sm:col-span-2"><input type="checkbox" checked={attested} onChange={(event) => setAttested(event.target.checked)} className="mt-1" />I am logging this myself. My name is saved with it.</label>
       <div className="sm:col-span-2"><Button disabled={pending || !ready} onClick={submit}>Log excursion and quarantine lot</Button></div>
       <div className="sm:col-span-2 space-y-2"><Feedback message={message} error={error} /></div>
     </div>

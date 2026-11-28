@@ -47,7 +47,7 @@ export async function PrescriberDetailPage({ params }: { params: Promise<{ id: s
           <Field label="Expires">{shortDate(prescriber.credentialExpiresAt) || 'Not recorded'}</Field>
           <Field label="Verified">{humanize(prescriber.verificationMethod)}{prescriber.verifiedBy ? ` · ${prescriber.verifiedBy.name}` : ''}{prescriber.validatedAt ? ` · ${shortDate(prescriber.validatedAt)}` : ''}</Field>
         </dl>
-        : <p className="text-sm text-muted-foreground">No credential evidence recorded.</p>}
+        : <p className="text-sm text-muted-foreground">No licence check recorded yet.</p>}
       {erx.length > 0 && prescriber.npi && <div className="mt-4 grid gap-2"><span className="text-sm font-medium">Validate through eRx</span><TransitionPills label="eRx validation" options={erx.map((provider) => ({ label: provider.name, action: validatePrescriberThroughProvider.bind(null, prescriber.id, provider.id) }))} /></div>}
     </TaskSection>
 
