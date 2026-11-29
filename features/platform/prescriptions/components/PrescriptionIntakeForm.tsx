@@ -19,7 +19,7 @@ export function PrescriptionIntakeForm({ options }: { options: PharmacyPrescript
   const [organizationId, setOrganizationId] = useState(options.organizations[0]?.id || '')
   const locations = useMemo(() => options.locations.filter((entry) => entry.scopeId === organizationId), [options.locations, organizationId])
   const [locationId, setLocationId] = useState(locations[0]?.id || '')
-  const [patientId, setPatientId] = useState(options.patients.find((entry) => entry.scopeId === organizationId)?.id || '')
+  const [patientId, setPatientId] = useState('')
   const [prescriberId, setPrescriberId] = useState((options.prescribers.find((entry) => entry.scopeId === organizationId && entry.detail === 'validated') || options.prescribers.find((entry) => entry.scopeId === organizationId))?.id || '')
   const products = options.products.filter((entry) => entry.scopeId === locationId)
   const [productId, setProductId] = useState(products[0]?.id || '')

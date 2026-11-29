@@ -183,3 +183,9 @@ h3.tiptap-heading + h2.tiptap-heading {
 	padding-left: 1rem;
 }
 
+
+/* Phones: a confirmation tick is tapped through its whole label row, at least 44px tall. */
+@media (max-width: 767px) {
+	label:has(> input[type="checkbox"]) { min-height: 44px; align-items: center; }
+	label > input[type="checkbox"] { width: 1.5rem; height: 1.5rem; flex-shrink: 0; margin-top: 0; }
+}

@@ -8,6 +8,9 @@ import { canCreateUserRole, firstUserAdminRoleId, resolvePublicUserCreateData } 
 import { immutableRelationship } from './immutableRelationship'
 import { trackingFields } from './trackingFields'
 
+// Links the system fills in itself: not asked for when creating a user, read-only afterwards.
+const SYSTEM_LINK = { createView: { fieldMode: 'hidden' as const }, itemView: { fieldMode: 'read' as const } }
+
 export const User = list({
   access: {
     operation: {
@@ -70,14 +73,14 @@ export const User = list({
       ],
       defaultValue: 'not_started',
     }),
-    memberships: relationship({ ref: 'OrganizationMembership.user', many: true, access: immutableRelationship }),
-    patientProfile: relationship({ ref: 'PatientProfile.user', access: immutableRelationship }),
-    carts: relationship({ ref: 'Cart.customer', many: true, access: immutableRelationship }),
-    orders: relationship({ ref: 'Order.customer', many: true, access: immutableRelationship }),
-    prescriptionReviews: relationship({ ref: 'PrescriptionReview.pharmacist', many: true, access: immutableRelationship }),
-    humanApprovals: relationship({ ref: 'HumanApproval.actor', many: true, access: immutableRelationship }),
-    auditEvents: relationship({ ref: 'AuditEvent.actor', many: true, access: immutableRelationship }),
-    createdMachineCredentials: relationship({ ref: 'MachineCredential.createdBy', many: true, access: immutableRelationship }),
+    memberships: relationship({ ref: 'OrganizationMembership.user', many: true, access: immutableRelationship, ui: SYSTEM_LINK }),
+    patientProfile: relationship({ ref: 'PatientProfile.user', access: immutableRelationship, ui: SYSTEM_LINK }),
+    carts: relationship({ ref: 'Cart.customer', many: true, access: immutableRelationship, ui: SYSTEM_LINK }),
+    orders: relationship({ ref: 'Order.customer', many: true, access: immutableRelationship, ui: SYSTEM_LINK }),
+    prescriptionReviews: relationship({ ref: 'PrescriptionReview.pharmacist', many: true, access: immutableRelationship, ui: SYSTEM_LINK }),
+    humanApprovals: relationship({ ref: 'HumanApproval.actor', many: true, access: immutableRelationship, ui: SYSTEM_LINK }),
+    auditEvents: relationship({ ref: 'AuditEvent.actor', many: true, access: immutableRelationship, ui: SYSTEM_LINK }),
+    createdMachineCredentials: relationship({ ref: 'MachineCredential.createdBy', many: true, access: immutableRelationship, ui: SYSTEM_LINK }),
     ...trackingFields,
   },
 })

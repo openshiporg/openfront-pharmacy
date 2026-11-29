@@ -150,9 +150,9 @@
   "drugReferences": [
     {
       "ndc11": "99999050001",
-      "proprietaryName": "Amoxicillin (sample)",
+      "proprietaryName": "Amoxicillin",
       "genericName": "amoxicillin",
-      "labelerName": "Sample labeler",
+      "labelerName": "Generic",
       "dosageForm": "capsule",
       "route": "oral",
       "strength": "500 mg"

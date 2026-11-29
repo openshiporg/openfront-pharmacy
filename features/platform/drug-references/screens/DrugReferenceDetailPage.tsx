@@ -4,7 +4,7 @@ import Link from 'next/link'
 import { platformRequest } from '@/features/platform/lib/request'
 import { RecordDrawerButton } from '@/features/platform/components/RecordDrawerButton'
 import { TaskPage, TaskSection } from '@/features/platform/components/TaskPage'
-import { Callout, Field, ListBand, Mono, TitleLine, humanize, statusTone } from '@/features/platform/components/rx-ui'
+import { Callout, Field, ListBand, Mono, TitleLine, humanize, label, statusTone } from '@/features/platform/components/rx-ui'
 import { shortDate } from '../../lib/mutate'
 import { DrugReviewForm } from '../components/DrugReviewForm'
 import { roleCan } from '@/features/platform/lib/page-access'
@@ -43,7 +43,7 @@ export async function DrugReferenceDetailPage({ params }: { params: Promise<{ id
     <TaskSection title="Reviews" count={drug.reviews.length}>
       {drug.reviews.length ? <ListBand className="mb-5">{drug.reviews.map((review) => <div key={review.id} className="bg-background px-3.5 py-2.5 text-sm">
         <TitleLine as="h3" titleClassName="text-sm" title={`${review.sourceName} ${review.sourceVersion}`} tone={statusTone(review.status === 'active' ? 'active' : review.status)} state={humanize(review.status)} />
-        <p className="mt-0.5 text-muted-foreground">{humanize(review.marketingStatusSnapshot)} · {humanize(review.controlledScheduleSnapshot)} · {review.sourceReference}</p>
+        <p className="mt-0.5 text-muted-foreground">Marketing: {label(review.marketingStatusSnapshot)} · Schedule: {review.controlledScheduleSnapshot === 'none' ? 'Not scheduled' : label(review.controlledScheduleSnapshot)} · Ref. {review.sourceReference}</p>
         <p className="mt-0.5 font-mono text-[12px] text-muted-foreground">{review.reviewedBy?.name}{review.organization ? ` · ${review.organization.name}` : ''} · {shortDate(review.reviewedAt)}</p>
       </div>)}</ListBand> : null}
       {canManage && canApprove && <DrugReviewForm drugReferenceId={drug.id} organizations={response.data.organizations} />}

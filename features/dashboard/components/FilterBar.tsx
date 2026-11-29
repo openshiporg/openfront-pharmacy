@@ -77,7 +77,9 @@ export function FilterBar({ list, selectedFields = new Set() }: FilterBarProps) 
   const searchableFields = Object.values(enhancedFields).filter((field: any) => 
     field.controller?.filter && Object.keys(field.controller.filter.types || {}).length > 0
   )
-  const searchLabels = searchableFields.map((field: any) => field.label)
+  // Name the fields the search really looks in; fall back to the first few filterable ones.
+  const searchedLabels = ((list as any).initialSearchFields || []).map((key: string) => (enhancedFields as any)[key]?.label).filter(Boolean)
+  const searchLabels: string[] = (searchedLabels.length ? searchedLabels : searchableFields.map((field: any) => field.label).filter((label: string) => label.toLowerCase() !== 'id')).slice(0, 3)
 
   return (
     <div>
@@ -100,7 +102,7 @@ export function FilterBar({ list, selectedFields = new Set() }: FilterBarProps) 
               placeholder={`Search by ${
                 searchLabels.length
                   ? searchLabels.join(", ").toLowerCase()
-                  : "ID"
+                  : "name"
               }`}
             />
           </form>
