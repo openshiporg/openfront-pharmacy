@@ -2,6 +2,7 @@ import { notFound } from 'next/navigation'
 import Link from 'next/link'
 
 import { platformRequest } from '@/features/platform/lib/request'
+import { roleCan } from '@/features/platform/lib/page-access'
 import { RecordDrawerButton } from '@/features/platform/components/RecordDrawerButton'
 import { TaskPage, TaskSection } from '@/features/platform/components/TaskPage'
 import { TransitionPills } from '@/features/platform/components/TransitionPills'
@@ -25,6 +26,7 @@ export async function PrescriberDetailPage({ params }: { params: Promise<{ id: s
   )
   const parent = { label: 'Prescribers', href: '/platform/prescribers' }
   if (!response.success || !response.data.prescriber) notFound()
+  const canReview = await roleCan('canManageUsers', 'canReviewPrescriptions')
   const prescriber = response.data.prescriber
   // eRx validation is offered only to roles that manage integrations; others still open the prescriber.
   const integrations = await platformRequest<{ pharmacyIntegrationStatus: Array<{ id: string; name: string; providerType: string; status: string }> }>('query PrescriberIntegrations { pharmacyIntegrationStatus { id name providerType status } }')
@@ -39,7 +41,7 @@ export async function PrescriberDetailPage({ params }: { params: Promise<{ id: s
       <Field label="NPI">{prescriber.npi ? <Mono>{prescriber.npi}</Mono> : 'Not recorded'}</Field>
     </dl>
 
-    <TaskSection title="Credential" action={<Link href="/dashboard/platform/credentials" className="text-[13px] font-medium underline underline-offset-4">Record review</Link>}>
+    <TaskSection title="Credential" action={canReview ? <Link href="/dashboard/platform/credentials" className="text-[13px] font-medium underline underline-offset-4">Record review</Link> : undefined}>
       {prescriber.externalValidationComplete
         ? <dl className="grid grid-cols-2 gap-x-6 gap-y-3 sm:grid-cols-4">
           <Field label="Type">{prescriber.credentialType || 'Not recorded'}</Field>

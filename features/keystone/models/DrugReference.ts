@@ -11,7 +11,8 @@ const REVIEW_ONLY = { createView: { fieldMode: 'hidden' as const }, itemView: { 
 export const DrugReference = list({
   access: {
     operation: {
-      query: () => true,
+      // Staff reference data: not readable by signed-out visitors or customers.
+      query: permissions.canAccessDashboard,
       create: permissions.canManageCatalog,
       update: permissions.canManageCatalog,
       delete: denyAll,

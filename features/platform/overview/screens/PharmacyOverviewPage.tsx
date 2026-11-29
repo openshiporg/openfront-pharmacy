@@ -9,7 +9,7 @@ import { expiryContext } from '@/features/platform/components/workflowQueue'
 import { Callout, Count, RaisedLink, StatusText, buttonClass, primaryPillClass, type DotTone } from '@/features/platform/components/rx-ui'
 import { platformNavItems } from '@/features/platform/lib/navigation'
 import { getAuthenticatedUser } from '@/features/dashboard/actions/auth'
-import { canUsePlatformPage } from '@/features/dashboard/lib/sidebarAccess'
+import { canUsePlatformPage, canUseRecordList } from '@/features/dashboard/lib/sidebarAccess'
 
 type Page<T> = { items: T[]; totalCount: number; hasMore: boolean }
 
@@ -105,7 +105,7 @@ export async function PharmacyOverviewPage() {
     { label: 'Recall patient outreach outstanding', count: recOutreach, tone: 'warn' as const, href: `${basePath}/platform/recalls`, action: 'Contact' },
   ].filter((entry) => entry.count > 0)
   const urgent = attention.filter((entry) => entry.tone === 'danger').length
-  const destinations = platformNavItems.filter((item) => can(item.href.split('/platform/')[1]?.split(/[/?#]/)[0] ?? '')).filter((item) => !['/platform/overview', '/platform/prescriptions', '/platform/orders', '/platform/inventory', '/platform/recalls'].includes(item.href))
+  const destinations = platformNavItems.filter((item) => can(item.href.split('/platform/')[1]?.split(/[/?#]/)[0] ?? '')).filter((item) => item.href.includes('/platform/') || canUseRecordList(item.href, viewer)).filter((item) => !['/platform/overview', '/platform/prescriptions', '/platform/orders', '/platform/inventory', '/platform/recalls'].includes(item.href))
   const th = 'h-8 whitespace-nowrap px-3 text-left text-xs font-medium text-muted-foreground'
 
   return (
@@ -125,7 +125,7 @@ export async function PharmacyOverviewPage() {
           </div>
           <div className="flex flex-wrap gap-2">
             {can('prescriptions') && <Link href={`${basePath}/platform/prescriptions/intake`} className={buttonClass}>New prescription</Link>}
-            {can('inventory') && <Link href={`${basePath}/platform/inventory/receive`} className={buttonClass}>Receive stock</Link>}
+            {can('inventory/receive') && can('inventory') && <Link href={`${basePath}/platform/inventory/receive`} className={buttonClass}>Receive stock</Link>}
             {can('pos') && <Link href={`${basePath}/platform/pos`} className={primaryPillClass}>Point of sale</Link>}
           </div>
         </header>

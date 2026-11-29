@@ -47,6 +47,21 @@ export function canUsePlatformPage(slug: string, user: SidebarUser) {
   return needed.some((permission) => user.role?.[permission] === true)
 }
 
+/** Record lists linked from the menu (Users, Roles) that only make sense for the roles that manage them. */
+export const RECORD_LIST_PERMISSIONS: Record<string, string[]> = {
+  users: ['canManageUsers'],
+  roles: ['canManageRoles', 'canManageUsers'],
+}
+
+const recordListPath = (href: string) => href.split(/[?#]/)[0].split('/').filter(Boolean).pop() || ''
+
+/** A menu link to a record list is shown only to a role that manages that list. */
+export function canUseRecordList(href: string, user: SidebarUser) {
+  const needed = RECORD_LIST_PERMISSIONS[recordListPath(href)]
+  if (!needed || !user?.role) return true
+  return needed.some((permission) => user.role?.[permission] === true)
+}
+
 /** Only an explicit false hides navigation; an unknown user is left to the middleware. */
 export function canUseDashboardNav(user: SidebarUser) {
   return user?.role?.canAccessDashboard !== false
@@ -70,6 +85,7 @@ export function visiblePlatformItems<T extends { href: string }>(
   const hiddenPaths = new Set(lists.filter((list) => list.isHidden).map((list) => list.path))
   return items.filter((item) => {
     const slug = item.href.split('/platform/')[1]?.split(/[/?#]/)[0]
-    return !slug || (!hiddenPaths.has(slug) && canUsePlatformPage(slug, user))
+    if (!slug) return canUseRecordList(item.href, user) && !hiddenPaths.has(recordListPath(item.href))
+    return !hiddenPaths.has(slug) && canUsePlatformPage(slug, user)
   })
 }
