@@ -9,7 +9,7 @@ import { getStorefront } from '../lib/data/store'
 // so it carries the brand template forward for Sign in, Reset password and Profile tabs.
 export async function generateMetadata(): Promise<Metadata> {
   const name = (await getStorefront())?.brand.displayName || 'Pharmacy'
-  return { title: { template: `%s | ${name}`, default: `Account | ${name}` } }
+  return { title: { template: `%s | ${name}`, default: 'Account' } }
 }
 
 export async function AccountPageLayout({ dashboard, login }: { dashboard?: ReactNode; login?: ReactNode }) {
