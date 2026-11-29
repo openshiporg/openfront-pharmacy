@@ -66,7 +66,7 @@ export async function requestPrescriptionRefill(
   context: Context,
 ) {
   if (!context.session?.itemId) throw new DomainError('Authentication required')
-  if (!args.idempotencyKey?.trim()) throw new DomainError('Idempotency key is required')
+  if (!args.idempotencyKey?.trim()) throw new DomainError("That could not be saved. Reload the page and try again.")
   return withDomainTransaction(context, [`refill-idempotency:${args.idempotencyKey}`, `prescription:${args.prescriptionId}`], async (transactionContext) => {
     const sudo = transactionContext.sudo()
     const existing = await sudo.query.RefillRequest.findOne({
@@ -249,7 +249,7 @@ export async function requestPrescriptionTransfer(
   context: Context,
 ) {
   if (!context.session?.itemId) throw new DomainError('Authentication required')
-  if (!args.idempotencyKey?.trim()) throw new DomainError('Idempotency key is required')
+  if (!args.idempotencyKey?.trim()) throw new DomainError("That could not be saved. Reload the page and try again.")
   if (!args.consentAccepted || args.policyVersion !== TRANSFER_CONSENT.policyVersion || args.statementKey !== TRANSFER_CONSENT.statementKey) {
     throw new DomainError('Current prescription transfer consent is required')
   }

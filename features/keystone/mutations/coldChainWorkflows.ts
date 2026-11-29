@@ -105,7 +105,7 @@ export async function resolveTemperatureExcursion(
   context: Context,
 ) {
   requirePermission(context, 'canManageInventory')
-  if (!args.idempotencyKey?.trim()) throw new DomainError('Idempotency key is required')
+  if (!args.idempotencyKey?.trim()) throw new DomainError("That could not be saved. Reload the page and try again.")
   const candidate = await context.sudo().query.TemperatureExcursion.findOne({ where: { id: args.excursionId }, query: 'id lot { id }' })
   if (!candidate?.lot?.id) throw new DomainError('Temperature excursion not found')
   return withDomainTransaction(context, [`excursion:${args.excursionId}`, `lot:${candidate.lot.id}`, `excursion-disposition:${args.idempotencyKey}`], async (transactionContext) => {

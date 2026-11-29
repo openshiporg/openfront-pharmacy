@@ -88,7 +88,10 @@ export async function readEventProjection(context: Context, scope: FillReadScope
     if (receipt.id !== id || typeof receipt.orderNumber !== 'string' || receipt.orderNumber !== result.orderNumber) throw readScopeError()
     orderId = id; orderNumber = receipt.orderNumber
   }
-  return { id: event.id, action: event.action, version: event.version, quantity: event.quantity, occurredAt: event.createdAt, actorName: 'Recorded operator', reason, orderId, orderNumber }
+  // The staff member's own name; the reader is already scoped to this pharmacy's prescription.
+  const actor = event.actorId ? record(await q.User.findOne({ where: { id: event.actorId }, query: 'id name' })) : {}
+  const actorName = typeof actor.name === 'string' && actor.name.trim() ? actor.name : 'Staff'
+  return { id: event.id, action: event.action, version: event.version, quantity: event.quantity, occurredAt: event.createdAt, actorName, reason, orderId, orderNumber }
 }
 export async function readEventPage(context: Context, scope: FillReadScope, fill: ScopedFill, take: number, boundary: Record<string, unknown> = {}) {
   const q = readStore(context)

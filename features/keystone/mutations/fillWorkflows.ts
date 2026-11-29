@@ -129,7 +129,7 @@ export async function reserveFillInTransaction(context: Context, p: any, item: a
 }
 export async function reservePharmacyPrescriptionFill(_root: unknown, args: { prescriptionId: string; prescriptionItemId: string; expectedItemVersion: string; idempotencyKey: string; reason: string; attested: boolean }, context: Context) {
   await currentFillPermission(context, 'canReviewPrescriptions')
-  if (!args.idempotencyKey?.trim()) throw new DomainError('Idempotency key is required')
+  if (!args.idempotencyKey?.trim()) throw new DomainError("That could not be saved. Reload the page and try again.")
   return withDomainTransaction(context, [`prescription:${args.prescriptionId}`, `prescription-item:${args.prescriptionItemId}`, `fill-command:${args.idempotencyKey}`], async tx => {
     const p = await loadFillPrescription(tx, args.prescriptionId)
     const { userId } = await requireTenantMembership(tx, { organizationId: p.organization.id, locationId: p.location.id, pharmacist: true })
@@ -153,7 +153,7 @@ export async function reservePharmacyPrescriptionFill(_root: unknown, args: { pr
 }
 export async function releasePharmacyPrescriptionFill(_root: unknown, args: { prescriptionId: string; fillId: string; expectedVersion: number; cause: string; idempotencyKey: string; reason: string; attested: boolean }, context: Context) {
   await currentFillPermission(context, 'canReviewPrescriptions')
-  if (!args.idempotencyKey?.trim()) throw new DomainError('Idempotency key is required')
+  if (!args.idempotencyKey?.trim()) throw new DomainError("That could not be saved. Reload the page and try again.")
   return withDomainTransaction(context, [`prescription:${args.prescriptionId}`, `fill-command:${args.idempotencyKey}`], async tx => {
     const p = await loadFillPrescription(tx, args.prescriptionId)
     const { userId } = await requireTenantMembership(tx, { organizationId: p.organization.id, locationId: p.location.id, pharmacist: true })
@@ -226,7 +226,7 @@ export async function recordPharmacyFillPolicy(_root: unknown, args: { organizat
   await currentFillPermission(context, 'canManageOrganizations')
   await currentFillPermission(context, 'canApproveConsequentialActions')
   const policy = parseFillPolicy(args.policy)
-  if (!args.idempotencyKey?.trim()) throw new DomainError('Idempotency key is required')
+  if (!args.idempotencyKey?.trim()) throw new DomainError("That could not be saved. Reload the page and try again.")
   return withDomainTransaction(context, [`fill-policy:${args.organizationId}`, `fill-policy-command:${args.idempotencyKey}`], async tx => {
     const { userId } = await requireTenantMembership(tx, { organizationId: args.organizationId, organizationWide: true, pharmacist: true })
     await currentFillPermission(tx, 'canManageOrganizations')

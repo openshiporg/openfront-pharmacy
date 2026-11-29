@@ -78,7 +78,7 @@ export async function recordPrescriptionClinicalSafetyReview(
 ) {
   requirePermission(context, 'canReviewPrescriptions')
   if (!['clear', 'override', 'rejected'].includes(args.outcome)) throw new DomainError('Clinical safety review outcome is invalid')
-  if (!args.idempotencyKey?.trim()) throw new DomainError('Idempotency key is required')
+  if (!args.idempotencyKey?.trim()) throw new DomainError("That could not be saved. Reload the page and try again.")
   const candidate = {
     fillNumber: 1,
     ...args,
@@ -91,7 +91,7 @@ export async function recordPrescriptionClinicalSafetyReview(
       where: { id: args.prescriptionId },
       query: 'id status organization { id } location { id } patient { id identityVerificationStatus identityReference identityVerifiedAt identityVerifiedBy { id } allergies(where: { status: { in: ["active", "none_known"] } }) { id updatedAt } medications(where: { status: { in: ["current", "none_known"] } }) { id updatedAt } } items { id fillLineage activeFillNumber refillsAuthorized refillsRemaining drugReference { id } }',
     })
-    if (!prescription || !['pending_review', 'needs_information', 'approved'].includes(prescription.status)) throw new DomainError('Prescription is not available for clinical safety review')
+    if (!prescription || !['pending_review', 'needs_information', 'approved'].includes(prescription.status)) throw new DomainError("This prescription is not at a step that takes a safety review.")
     const { userId } = await requireTenantMembership(transactionContext, { organizationId: prescription.organization.id, locationId: prescription.location.id, pharmacist: true })
     let fill: any = null
     if (prescription.items.some((item: any) => item.fillLineage === FILL_LINEAGE)) {
@@ -100,10 +100,10 @@ export async function recordPrescriptionClinicalSafetyReview(
       if (args.fillId) {
         fill = await fillStore(transactionContext).PrescriptionFill.findOne({ where: { id: args.fillId }, query: FILL_QUERY })
         const item = current.items.find((entry: any) => entry.id === fill?.prescriptionItem?.id)
-        if (!fill || !item || fill.version !== args.expectedFillVersion || !['approved', 'partially_dispensed'].includes(fill.status) || new Date(fill.expiresAt).getTime() <= Date.now()) throw new DomainError('A current fill identity/version is required for safety review')
+        if (!fill || !item || fill.version !== args.expectedFillVersion || !['approved', 'partially_dispensed'].includes(fill.status) || new Date(fill.expiresAt).getTime() <= Date.now()) throw new DomainError("This fill changed or its reservation ran out. Reload the page and try again.")
         assertFillBinding(fill, current, item)
         await assertItemFillLedger(transactionContext, current, item)
-      } else if (!['pending_review', 'needs_information'].includes(prescription.status)) throw new DomainError('Exact fill reservation is required; an intake review does not clear a new reservation')
+      } else if (!['pending_review', 'needs_information'].includes(prescription.status)) throw new DomainError("Reserve the fill first, then save the safety review for it.")
     }
     const requestFingerprint = clinicalSafetyReviewRequestFingerprint({
       organizationId: prescription.organization.id,

@@ -228,7 +228,7 @@ export async function refundPharmacyCashPayment(
   context: Context,
 ) {
   requirePermission(context, 'canManagePayments')
-  if (!args.idempotencyKey?.trim()) throw new DomainError('Idempotency key is required')
+  if (!args.idempotencyKey?.trim()) throw new DomainError("That could not be saved. Reload the page and try again.")
   const requestFingerprint = createHash('sha256').update(JSON.stringify({ paymentId: args.paymentId, cashReturnedAmount: args.cashReturnedAmount, reason: args.reason?.trim(), attested: args.attested })).digest('hex')
   return withDomainTransaction(context, [`payment:${args.paymentId}`, `cash-refund:${args.idempotencyKey}`], async (transactionContext) => {
     const sudo = transactionContext.sudo()

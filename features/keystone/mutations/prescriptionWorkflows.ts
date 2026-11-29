@@ -42,7 +42,7 @@ async function assertPrescriptionSafetyEvidence(context: Context, prescription: 
   if (fillSpecific && prescription.items.some((item: any) => item.fillLineage === FILL_LINEAGE)) {
     const fills = await fillStore(context).PrescriptionFill.findMany({ where: { prescription: { id: { equals: prescription.id } }, openKey: { not: { equals: null } } }, take: 2, query: FILL_QUERY })
     const fill = fills[0], evidence = review?.evidenceSnapshot
-    if (fills.length !== 1 || !fill || evidence?.fillId !== fill.id || evidence.itemVersion !== fill.itemVersion || evidence.authorityVersion !== fill.authorityVersion || new Date(review.reviewedAt).getTime() < new Date(fill.createdAt).getTime()) throw new DomainError('A versioned human safety review for this exact fill reservation is required')
+    if (fills.length !== 1 || !fill || evidence?.fillId !== fill.id || evidence.itemVersion !== fill.itemVersion || evidence.authorityVersion !== fill.authorityVersion || new Date(review.reviewedAt).getTime() < new Date(fill.createdAt).getTime()) throw new DomainError("Save a clinical safety review for this reserved fill first.")
   }
   assertCurrentHumanSafetyReview(review, fillNumber, latestPatientChange)
   const drugReferenceIds = [...new Set(prescription.items.map((item: any) => item.drugReference?.id).filter(Boolean))] as string[]
@@ -295,7 +295,7 @@ export async function recordPrescriptionDispensing(
   // hold: fill into the will-call bin (label, stock out, refill consumed) without a sale; pickup records the sale later.
   const hold = args.hold === true
   if (!Number.isInteger(args.quantity) || args.quantity < 1) throw new DomainError('Dispensed quantity must be a positive integer')
-  if (!args.idempotencyKey?.trim()) throw new DomainError('Idempotency key is required')
+  if (!args.idempotencyKey?.trim()) throw new DomainError("That could not be saved. Reload the page and try again.")
   if (!['offered_accepted', 'offered_declined'].includes(args.counselingOutcome)) throw new DomainError('Counseling offer outcome must be recorded')
   const auxiliaryWarnings = [...new Set((args.auxiliaryWarnings || []).map((value) => value.trim()).filter(Boolean))]
   if (!auxiliaryWarnings.length || auxiliaryWarnings.length > 20 || auxiliaryWarnings.some((value) => value.length > 200)) throw new DomainError("One of the label warnings is not valid. Check the wording and try again.")
@@ -544,7 +544,7 @@ export async function openPrescriptionPickupCardPayment(
   context: Context,
 ) {
   requirePermission(context, 'canDispenseMedications')
-  if (!args.idempotencyKey?.trim()) throw new DomainError('Idempotency key is required')
+  if (!args.idempotencyKey?.trim()) throw new DomainError("That could not be saved. Reload the page and try again.")
   const sudo = context.sudo()
   const prescription = await sudo.query.Prescription.findOne({ where: { id: args.prescriptionId }, query: 'id status organization { id } location { id }' })
   if (!prescription) throw new DomainError('Prescription not found')
@@ -562,7 +562,7 @@ export async function pickupPrescriptionFill(
   context: Context,
 ) {
   requirePermission(context, 'canDispenseMedications')
-  if (!args.idempotencyKey?.trim()) throw new DomainError('Idempotency key is required')
+  if (!args.idempotencyKey?.trim()) throw new DomainError("That could not be saved. Reload the page and try again.")
   if (args.tenderMethod && !['cash', 'card'].includes(args.tenderMethod)) throw new DomainError('Tender must be cash or card')
   let card: VerifiedCounterCard | null = null
   if (args.tenderMethod === 'card') {
@@ -642,7 +642,7 @@ export async function returnPrescriptionFillToStock(
   context: Context,
 ) {
   await currentFillPermission(context, 'canReviewPrescriptions')
-  if (!args.idempotencyKey?.trim()) throw new DomainError('Idempotency key is required')
+  if (!args.idempotencyKey?.trim()) throw new DomainError("That could not be saved. Reload the page and try again.")
   return withDomainTransaction(context, [`prescription:${args.prescriptionId}`, `fill:${args.fillId}`, `fill-command:${args.idempotencyKey}`], async tx => {
     const sudo = tx.sudo(), q = fillStore(tx)
     const p = await loadFillPrescription(tx, args.prescriptionId)

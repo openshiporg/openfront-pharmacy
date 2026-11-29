@@ -69,7 +69,7 @@ export async function updatePharmacyPatientContact(
   context: Context,
 ) {
   requirePermission(context, 'canManagePatients')
-  if (!args.idempotencyKey?.trim()) throw new DomainError('Idempotency key is required')
+  if (!args.idempotencyKey?.trim()) throw new DomainError("That could not be saved. Reload the page and try again.")
   if (!['phone', 'sms', 'email', 'portal', 'none'].includes(args.preferredContactMethod)) throw new DomainError('Preferred contact method is invalid')
   const requestFingerprint = digest({ patientId: args.patientId, email: args.email?.trim().toLowerCase() || '', phone: args.phone?.trim() || '', preferredContactMethod: args.preferredContactMethod, address: args.address || null, reason: args.reason?.trim(), attested: args.attested })
   return withDomainTransaction(context, [`patient:${args.patientId}`, `patient-contact:${args.idempotencyKey}`], async (transactionContext) => {
