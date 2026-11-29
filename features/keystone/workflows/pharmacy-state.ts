@@ -1,3 +1,4 @@
+import { DomainError } from '../mutations/lib/errors'
 const prescriptionTransitions: Record<string, readonly string[]> = {
   draft: ['pending_review', 'cancelled'],
   pending_review: ['needs_information', 'approved', 'rejected', 'cancelled'],
@@ -23,10 +24,10 @@ export function isTerminalPrescriptionStatus(status: string) {
 export function assertPrescriptionTransition(previousStatus: string, nextStatus: string) {
   if (previousStatus === nextStatus) return
   if (isTerminalPrescriptionStatus(previousStatus)) {
-    throw new Error(`Prescription status ${previousStatus} is terminal`)
+    throw new DomainError(`Prescription status ${previousStatus} is terminal`)
   }
   if (!prescriptionTransitions[previousStatus]?.includes(nextStatus)) {
-    throw new Error(`Invalid prescription transition: ${previousStatus} -> ${nextStatus}`)
+    throw new DomainError(`Invalid prescription transition: ${previousStatus} -> ${nextStatus}`)
   }
 }
 
@@ -42,7 +43,7 @@ const recallTransitions: Record<string, readonly string[]> = {
 export function assertRecallTransition(previousStatus: string, nextStatus: string) {
   if (previousStatus === nextStatus) return
   if (!recallTransitions[previousStatus]?.includes(nextStatus)) {
-    throw new Error(`Invalid recall transition: ${previousStatus} -> ${nextStatus}`)
+    throw new DomainError(`Invalid recall transition: ${previousStatus} -> ${nextStatus}`)
   }
 }
 
@@ -52,13 +53,13 @@ export function assertAuthorizedHumanApproval(input: {
   reason?: string | null
 }) {
   if (!input.actorId?.trim()) {
-    throw new Error('An authenticated authorized human is required')
+    throw new DomainError("Sign in to do this.")
   }
   if (input.attested !== true) {
-    throw new Error('Explicit human attestation is required')
+    throw new DomainError("Tick the confirmation box first.")
   }
   if (!input.reason?.trim() || input.reason.trim().length < 8) {
-    throw new Error('A meaningful approval reason is required')
+    throw new DomainError("Enter a reason (at least 8 characters).")
   }
 }
 
@@ -68,10 +69,10 @@ export function assertDispensingEvidence(input: {
   prescriptionStatus?: string | null
 }) {
   if (input.prescriptionStatus !== 'ready_to_dispense') {
-    throw new Error('Prescription must be ready to dispense')
+    throw new DomainError('Prescription must be ready to dispense')
   }
   if (!input.pharmacistReviewId || !input.humanApprovalId) {
-    throw new Error('Pharmacist review and authorized-human approval are required')
+    throw new DomainError("A pharmacist must review and approve this prescription first.")
   }
 }
 

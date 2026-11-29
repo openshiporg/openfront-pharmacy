@@ -1,3 +1,4 @@
+import { DomainError } from '../mutations/lib/errors'
 export type DrugReferenceEvidence = {
   sourceVerified?: boolean | null
   marketingStatus?: string | null
@@ -25,10 +26,10 @@ export type SafetyReviewEvidence = {
 
 export function assertDrugReferenceEligibleForBoundedDispensing(input: DrugReferenceEvidence) {
   if (input.sourceVerified !== true || input.marketingStatus !== 'active' || input.controlledSchedule !== 'none') {
-    throw new Error('A current operator-reviewed, active, non-controlled drug reference is required')
+    throw new DomainError("This medication needs a current drug reference review (active, not a controlled substance). Record it under Credential review.")
   }
   if (!input.sourceName?.trim() || !input.sourceVersion?.trim() || !input.sourceReference?.trim() || !input.reviewedAt || Number.isNaN(new Date(input.reviewedAt).getTime())) {
-    throw new Error('Drug reference provenance evidence is incomplete')
+    throw new DomainError("The drug reference review is missing its source details. Record it again under Credential review.")
   }
 }
 
@@ -40,7 +41,7 @@ export function isHumanSafetyReviewStale(input: SafetyReviewEvidence | null | un
 }
 
 export function assertCurrentHumanSafetyReview(input: SafetyReviewEvidence | null | undefined, expectedFillNumber: number, latestPatientRecordChange?: string | Date | null) {
-  if (!input || input.fillNumber !== expectedFillNumber || !['clear', 'override'].includes(input.outcome || '')) throw new Error('A current human clinical safety review is required for this fill')
+  if (!input || input.fillNumber !== expectedFillNumber || !['clear', 'override'].includes(input.outcome || '')) throw new DomainError("Save the clinical safety review for this fill first.")
   for (const [name, value] of Object.entries({
     allergies: input.allergiesReviewed,
     medicationHistory: input.medicationHistoryReviewed,
@@ -50,12 +51,12 @@ export function assertCurrentHumanSafetyReview(input: SafetyReviewEvidence | nul
     dose: input.doseReviewed,
     counselingPlan: input.counselingPlanReviewed,
   })) {
-    if (value !== true) throw new Error(`${name} review evidence is incomplete`)
+    if (value !== true) throw new DomainError(`Tick every safety check before saving (${name} is not ticked).`)
   }
-  if (!input.reviewReference?.trim() || !input.reviewedAt || Number.isNaN(new Date(input.reviewedAt).getTime())) throw new Error('Clinical safety review source evidence is incomplete')
-  if (input.outcome === 'override' && (!input.overrideReason || input.overrideReason.trim().length < 8)) throw new Error('A meaningful human override reason is required')
+  if (!input.reviewReference?.trim() || !input.reviewedAt || Number.isNaN(new Date(input.reviewedAt).getTime())) throw new DomainError("Enter the reference used for the safety review.")
+  if (input.outcome === 'override' && (!input.overrideReason || input.overrideReason.trim().length < 8)) throw new DomainError("Enter the reason for the override (at least 8 characters).")
   if (latestPatientRecordChange && new Date(latestPatientRecordChange).getTime() > new Date(input.reviewedAt).getTime()) {
-    throw new Error('Patient identity, allergy, or medication history changed after the safety review')
+    throw new DomainError("The patient's ID, allergies or medications changed after the safety review. Do the safety review again.")
   }
 }
 
@@ -63,7 +64,7 @@ export function assertPrescriptionItemProductIdentity(input: { drugReference?: {
   const reviewedDrugReferenceId = input.drugReference?.id
   const productDrugReferenceId = input.product?.drugReference?.id
   if (!input.product?.id || !reviewedDrugReferenceId || !productDrugReferenceId || reviewedDrugReferenceId !== productDrugReferenceId) {
-    throw new Error('Prescription product identity does not match the drug reference reviewed at intake; dispensing is blocked')
+    throw new DomainError("This product no longer matches the medication reviewed at intake, so it cannot be dispensed. Check the product's drug reference.")
   }
 }
 

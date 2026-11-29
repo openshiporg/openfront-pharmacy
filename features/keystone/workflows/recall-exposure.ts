@@ -1,3 +1,4 @@
+import { DomainError } from '../mutations/lib/errors'
 /**
  * Sale/dispense movements that need a patient outreach record before a recall closes. A recall exposure is a
  * patient record, so over-the-counter sales with no patient on the movement cannot have one and do not block closure.
@@ -13,14 +14,14 @@ export function recallExposureMovementWhere(lotIds: string[]) {
 
 export function unlinkedRecallExposureCount(candidateMovementCount: number, linkedMovementCount: number) {
   if (!Number.isInteger(candidateMovementCount) || candidateMovementCount < 0 || !Number.isInteger(linkedMovementCount) || linkedMovementCount < 0) {
-    throw new Error('Recall exposure counts must be non-negative integers')
+    throw new DomainError('Recall exposure counts must be non-negative integers')
   }
   return Math.max(0, candidateMovementCount - linkedMovementCount)
 }
 
 export function assessRecallExposureReconciliation(input: { candidateMovementCount: number; linkedMovementIds: string[]; exposureCount: number; linkedExposureCount: number }) {
   const counts = [input.candidateMovementCount, input.exposureCount, input.linkedExposureCount]
-  if (counts.some((value) => !Number.isInteger(value) || value < 0)) throw new Error('Recall exposure counts must be non-negative integers')
+  if (counts.some((value) => !Number.isInteger(value) || value < 0)) throw new DomainError('Recall exposure counts must be non-negative integers')
   const linkedMovementCount = new Set(input.linkedMovementIds).size
   return {
     linkedMovementCount,

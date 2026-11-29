@@ -1,3 +1,4 @@
+import { DomainError } from '../mutations/lib/errors'
 import { createHash } from 'node:crypto'
 
 export const FILL_LINEAGE = 'per_fill_v1'
@@ -21,7 +22,7 @@ export function parseFillPolicy(value: any): FillPolicy {
     || !Number.isSafeInteger(value.reservationMinutes) || value.reservationMinutes < 1 || value.reservationMinutes > 525600
     || !Array.isArray(value.releaseReasons) || !value.releaseReasons.length
     || value.releaseReasons.some((r: string) => !['cancelled', 'no_pickup', 'expired'].includes(r))) {
-    throw new Error('Versioned pharmacist-reviewed fill policy is required; no clinical policy is inferred')
+    throw new DomainError("Set the pharmacy's fill policy first.")
   }
   return { version: value.version.trim(), reference: value.reference.trim(), consumeOn: 'first_dispense',
     allowPartial: value.allowPartial, reservationMinutes: value.reservationMinutes,
@@ -48,40 +49,40 @@ export type FillState = {
 }
 export function assertFillConservation(f: FillState) {
   for (const v of [f.version, f.authorizedQuantity, f.quantityDispensed, f.quantityReleased]) {
-    if (!Number.isSafeInteger(v) || v < 0 || v > 2147483647) throw new Error('Fill counters require reconciliation')
+    if (!Number.isSafeInteger(v) || v < 0 || v > 2147483647) throw new DomainError('Fill counters require reconciliation')
   }
-  if (f.authorizedQuantity < 1 || f.version < 1 || f.version >= 2147483647 || f.quantityDispensed + f.quantityReleased > f.authorizedQuantity) throw new Error('Fill quantity conservation violated')
-  if (!['original', 'refill'].includes(f.kind) || !['reserved', 'consumed', 'released'].includes(f.creditState)) throw new Error('Fill entitlement evidence is invalid')
-  if ((f.quantityDispensed > 0) !== (f.creditState === 'consumed')) throw new Error('Dispensed quantity must retain exactly one consumed entitlement')
-  if (!['requested', 'approved', 'partially_dispensed', 'ready', 'dispensed', 'released'].includes(f.status) || (f.creditState === 'released' && f.status !== 'released')) throw new Error('Fill lifecycle evidence is invalid')
-  if (['requested', 'approved'].includes(f.status) && (f.quantityDispensed !== 0 || f.quantityReleased !== 0 || f.creditState !== 'reserved')) throw new Error('Unconsumed reservation evidence is invalid')
-  if (f.status === 'partially_dispensed' && (f.quantityDispensed < 1 || f.quantityDispensed >= f.authorizedQuantity || f.quantityReleased !== 0)) throw new Error('Partial fill evidence is invalid')
-  if (['ready', 'dispensed'].includes(f.status) && (f.quantityDispensed !== f.authorizedQuantity || f.quantityReleased !== 0)) throw new Error('Completed fill evidence is invalid')
-  if (['ready', 'dispensed', 'released'].includes(f.status) && f.quantityDispensed + f.quantityReleased !== f.authorizedQuantity) throw new Error('Closed fill must account for every authorized unit')
+  if (f.authorizedQuantity < 1 || f.version < 1 || f.version >= 2147483647 || f.quantityDispensed + f.quantityReleased > f.authorizedQuantity) throw new DomainError('Fill quantity conservation violated')
+  if (!['original', 'refill'].includes(f.kind) || !['reserved', 'consumed', 'released'].includes(f.creditState)) throw new DomainError('Fill entitlement evidence is invalid')
+  if ((f.quantityDispensed > 0) !== (f.creditState === 'consumed')) throw new DomainError('Dispensed quantity must retain exactly one consumed entitlement')
+  if (!['requested', 'approved', 'partially_dispensed', 'ready', 'dispensed', 'released'].includes(f.status) || (f.creditState === 'released' && f.status !== 'released')) throw new DomainError('Fill lifecycle evidence is invalid')
+  if (['requested', 'approved'].includes(f.status) && (f.quantityDispensed !== 0 || f.quantityReleased !== 0 || f.creditState !== 'reserved')) throw new DomainError('Unconsumed reservation evidence is invalid')
+  if (f.status === 'partially_dispensed' && (f.quantityDispensed < 1 || f.quantityDispensed >= f.authorizedQuantity || f.quantityReleased !== 0)) throw new DomainError('Partial fill evidence is invalid')
+  if (['ready', 'dispensed'].includes(f.status) && (f.quantityDispensed !== f.authorizedQuantity || f.quantityReleased !== 0)) throw new DomainError('Completed fill evidence is invalid')
+  if (['ready', 'dispensed', 'released'].includes(f.status) && f.quantityDispensed + f.quantityReleased !== f.authorizedQuantity) throw new DomainError('Closed fill must account for every authorized unit')
 }
 /** hold=true fills into will-call: stock leaves the shelf and the refill is consumed, but no sale/handoff exists yet. */
 export function dispenseFillPlan(f: FillState, expectedVersion: number, quantity: number, now = Date.now(), hold = false) {
   assertFillConservation(f)
-  if (f.version !== expectedVersion) throw new Error('Fill version changed; refresh the workbench')
-  if (!['approved', 'partially_dispensed'].includes(f.status)) throw new Error('Fill is not approved for dispensing')
+  if (f.version !== expectedVersion) throw new DomainError("This fill was changed by someone else. Reload the page and try again.")
+  if (!['approved', 'partially_dispensed'].includes(f.status)) throw new DomainError('Fill is not approved for dispensing')
   const expiry = new Date(f.expiresAt).getTime()
-  if (!Number.isFinite(expiry) || expiry <= now) throw new Error('Fill reservation expired; record an authorized release')
-  if (!Number.isSafeInteger(quantity) || quantity < 1 || quantity > f.authorizedQuantity - f.quantityDispensed - f.quantityReleased) throw new Error('Quantity exceeds this fill reservation')
+  if (!Number.isFinite(expiry) || expiry <= now) throw new DomainError("This fill was reserved too long ago. Release it and reserve it again.")
+  if (!Number.isSafeInteger(quantity) || quantity < 1 || quantity > f.authorizedQuantity - f.quantityDispensed - f.quantityReleased) throw new DomainError('Quantity exceeds this fill reservation')
   const policy = parseFillPolicy(f.policySnapshot)
-  if (!policy.allowPartial && quantity !== f.authorizedQuantity - f.quantityDispensed) throw new Error('Partial dispensing is not admitted by the recorded fill policy')
+  if (!policy.allowPartial && quantity !== f.authorizedQuantity - f.quantityDispensed) throw new DomainError('Partial dispensing is not admitted by the recorded fill policy')
   const quantityDispensed = f.quantityDispensed + quantity
-  if (hold && (f.quantityDispensed !== 0 || quantityDispensed !== f.authorizedQuantity)) throw new Error('Will-call holds one complete fill; partial fills are handed off directly')
+  if (hold && (f.quantityDispensed !== 0 || quantityDispensed !== f.authorizedQuantity)) throw new DomainError('Will-call holds one complete fill; partial fills are handed off directly')
   return { quantityDispensed, creditState: 'consumed', version: f.version + 1,
     status: hold ? 'ready' : quantityDispensed === f.authorizedQuantity ? 'dispensed' : 'partially_dispensed',
     debitRefill: f.kind === 'refill' && f.creditState === 'reserved' }
 }
 export function releaseFillPlan(f: FillState, expectedVersion: number, cause: string, now = Date.now()) {
   assertFillConservation(f)
-  if (f.version !== expectedVersion) throw new Error('Fill version changed; refresh the workbench')
-  if (f.status === 'ready') throw new Error('A filled will-call fill is returned to stock, not released')
-  if (!['requested', 'approved', 'partially_dispensed'].includes(f.status)) throw new Error('Fill is already closed')
-  if (!parseFillPolicy(f.policySnapshot).releaseReasons.includes(cause as any)) throw new Error('Release reason is not admitted by the recorded fill policy')
-  if (cause === 'expired' && (!Number.isFinite(new Date(f.expiresAt).getTime()) || new Date(f.expiresAt).getTime() > now)) throw new Error('Reservation has not expired')
+  if (f.version !== expectedVersion) throw new DomainError("This fill was changed by someone else. Reload the page and try again.")
+  if (f.status === 'ready') throw new DomainError('A filled will-call fill is returned to stock, not released')
+  if (!['requested', 'approved', 'partially_dispensed'].includes(f.status)) throw new DomainError('Fill is already closed')
+  if (!parseFillPolicy(f.policySnapshot).releaseReasons.includes(cause as any)) throw new DomainError('Release reason is not admitted by the recorded fill policy')
+  if (cause === 'expired' && (!Number.isFinite(new Date(f.expiresAt).getTime()) || new Date(f.expiresAt).getTime() > now)) throw new DomainError('Reservation has not expired')
   return { status: 'released', version: f.version + 1,
     quantityReleased: f.authorizedQuantity - f.quantityDispensed,
     creditState: f.creditState === 'consumed' ? 'consumed' : 'released',
@@ -90,8 +91,8 @@ export function releaseFillPlan(f: FillState, expectedVersion: number, cause: st
 /** Will-call pickup: the sale/handoff of an already-filled, labelled fill. Counters do not move. */
 export function pickupFillPlan(f: FillState, expectedVersion: number) {
   assertFillConservation(f)
-  if (f.version !== expectedVersion) throw new Error('Fill version changed; refresh the workbench')
-  if (f.status !== 'ready') throw new Error('Only a filled will-call fill can be picked up')
+  if (f.version !== expectedVersion) throw new DomainError("This fill was changed by someone else. Reload the page and try again.")
+  if (f.status !== 'ready') throw new DomainError('Only a filled will-call fill can be picked up')
   return { status: 'dispensed', version: f.version + 1 }
 }
 /**
@@ -104,9 +105,9 @@ export function pickupFillPlan(f: FillState, expectedVersion: number) {
 export function returnToStockPlan(f: FillState, expectedVersion: number, cause: string, alreadyReturned = false, now = Date.now()) {
   assertFillConservation(f)
   if (alreadyReturned && f.status === 'released') return { noop: true as const }
-  if (f.status === 'dispensed') throw new Error('Picked-up fills cannot be returned to stock')
-  if (f.status !== 'ready') throw new Error('Only a filled will-call fill can be returned to stock')
-  if (f.version !== expectedVersion) throw new Error('Fill version changed; refresh the workbench')
+  if (f.status === 'dispensed') throw new DomainError('Picked-up fills cannot be returned to stock')
+  if (f.status !== 'ready') throw new DomainError('Only a filled will-call fill can be returned to stock')
+  if (f.version !== expectedVersion) throw new DomainError("This fill was changed by someone else. Reload the page and try again.")
   const unconsumed: FillState = { ...f, status: 'approved', quantityDispensed: 0, creditState: 'reserved' }
   const release = releaseFillPlan(unconsumed, f.version, cause, now)
   return { noop: false as const, unitsRestocked: f.quantityDispensed, restoreRefill: f.kind === 'refill', release, data: { quantityDispensed: 0 } }
