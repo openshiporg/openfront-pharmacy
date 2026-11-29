@@ -33,7 +33,7 @@ export async function DrugReferenceDetailPage({ params }: { params: Promise<{ id
     <dl className="grid grid-cols-2 gap-x-6 gap-y-4 rounded-[6px] border border-border bg-card px-4 py-4 sm:grid-cols-4 sm:px-5">
       <Field label="Dosage form">{drug.dosageForm || 'Not recorded'}</Field>
       <Field label="Route">{drug.route || 'Not recorded'}</Field>
-      <Field label="Schedule">{humanize(drug.controlledSchedule)}</Field>
+      <Field label="Schedule">{drug.controlledSchedule === 'unverified' ? 'Not checked yet' : drug.controlledSchedule === 'none' ? 'Not scheduled' : label(drug.controlledSchedule)}</Field>
       <Field label="Labeler">{drug.labelerName || 'Not recorded'}</Field>
       {drug.rxNormCui && <Field label="RxNorm"><Mono>{drug.rxNormCui}</Mono></Field>}
     </dl>

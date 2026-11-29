@@ -6,6 +6,8 @@ import { roleCan } from '@/features/platform/lib/page-access'
 
 type DrugReference = { id: string; ndc11: string; proprietaryName: string; genericName?: string | null; strength?: string | null; dosageForm?: string | null; labelerName?: string | null; controlledSchedule: string; marketingStatus: string; reviewedAt?: string | null; productsCount: number; reviewsCount: number }
 
+const SCHEDULES: Record<string, string> = { none: 'Not scheduled', unverified: 'Not checked yet', schedule_i: 'Schedule I', schedule_ii: 'Schedule II', schedule_iii: 'Schedule III', schedule_iv: 'Schedule IV', schedule_v: 'Schedule V' }
+
 export async function DrugReferenceListPage() {
   const response = await platformRequest<{ drugReferences: DrugReference[] }>('query DrugReferences { drugReferences(orderBy: [{ proprietaryName: asc }], take: 500) { id ndc11 proprietaryName genericName strength dosageForm labelerName controlledSchedule marketingStatus reviewedAt productsCount reviewsCount } }')
   const canManage = await roleCan('canManageCatalog')
@@ -16,7 +18,7 @@ export async function DrugReferenceListPage() {
     subtitle: `NDC ${drug.ndc11}${drug.genericName ? ` · ${drug.genericName}` : ''}`,
     status: drug.reviewsCount ? (drug.marketingStatus === 'active' ? 'active' : drug.marketingStatus) : 'unverified',
     details: [
-      { label: 'Schedule', value: humanize(drug.controlledSchedule) },
+      { label: 'Schedule', value: SCHEDULES[drug.controlledSchedule] || humanize(drug.controlledSchedule) },
       { label: 'Products', value: String(drug.productsCount) },
       { label: 'Reviewed', value: drug.reviewedAt ? shortDate(drug.reviewedAt) : drug.reviewsCount ? 'Yes' : 'Not reviewed' },
       { label: 'Dosage form', value: drug.dosageForm || 'Not recorded' },
