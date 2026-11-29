@@ -24,7 +24,7 @@ export function fillStore(context: Context) {
 export async function currentFillPermission(context: Context, permission: 'canReviewPrescriptions' | 'canDispenseMedications' | 'canManageOrganizations' | 'canManagePrescriptions' | 'canApproveConsequentialActions') {
   requirePermission(context, permission)
   const actor = await context.sudo().query.User.findOne({ where: { id: context.session!.itemId }, query: `id role { ${permission} }` })
-  if (!(actor as any)?.role?.[permission]) throw new DomainError('Current operator permission was revoked')
+  if (!(actor as any)?.role?.[permission]) throw new DomainError("Your permission for this step was removed. Ask the store administrator.")
 }
 export async function loadFillPrescription(context: Context, prescriptionId: string) {
   const p: any = await context.sudo().query.Prescription.findOne({ where: { id: prescriptionId }, query: FILL_PRESCRIPTION_QUERY })
@@ -100,7 +100,7 @@ export async function reserveFillInTransaction(context: Context, p: any, item: a
     return { fill: existing, reused: true }
   }
   if (await q.PrescriptionFill.findOne({ where: { openKey: `item:${item.id}` }, query: 'id' })) throw new DomainError('This item already has an open fill; recover or release that fill')
-  if (!p.organization.prescriptionFillPolicy?.approvalId) throw new DomainError('Fill policy lacks recorded operator approval')
+  if (!p.organization.prescriptionFillPolicy?.approvalId) throw new DomainError("Set the pharmacy's fill policy under Credential review first.")
   if (p.organization.cashSalesEnabled !== true || !p.organization.cashTaxPolicyReference?.trim() || !p.organization.cashPolicyReviewedAt || !Number.isInteger(p.organization.cashTaxRateBps)) throw new DomainError('Reviewed cash/tax policy is required before fill reservation')
   if (item.product.currencyCode !== 'USD' || !Number.isSafeInteger(item.product.priceAmount) || item.product.priceAmount < 0) throw new DomainError('Fill price/currency requires bounded USD cash policy reconciliation')
   const cashPolicy = { taxRateBps: p.organization.cashTaxRateBps, policyReference: p.organization.cashTaxPolicyReference }

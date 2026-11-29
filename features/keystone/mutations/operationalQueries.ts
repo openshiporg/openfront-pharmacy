@@ -155,7 +155,7 @@ export async function pharmacyPrescriptionIntakeOptions(_root: unknown, _args: u
   requireAny(context, ['canManagePrescriptions'])
   requirePatientPrivateData(context)
   const scope = await validatedPharmacistScope(context)
-  if (!scope.organizationIds.length) throw new DomainError('Current organization-recorded pharmacist credential review evidence is required for intake')
+  if (!scope.organizationIds.length) throw new DomainError("A pharmacist licence review must be on file for you before entering prescriptions. Ask the store administrator to record it under Credential review.")
   const sudo = context.sudo()
   const [organizations, locations, patients, prescribers, products] = await Promise.all([
     sudo.query.Organization.findMany({ where: { id: { in: scope.organizationIds } }, orderBy: { name: 'asc' }, query: 'id name' }),

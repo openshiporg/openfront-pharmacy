@@ -125,8 +125,8 @@ export async function recordPrescriptionClinicalSafetyReview(
       reason: args.reason,
       attested: args.attested,
     })
-    if (prescription.patient.identityVerificationStatus !== 'confirmed' || !prescription.patient.identityReference?.trim() || !prescription.patient.identityVerifiedAt || !prescription.patient.identityVerifiedBy?.id) throw new DomainError('Current operator-recorded patient identity evidence is required before clinical review')
-    if (!prescription.patient.allergies?.length || !prescription.patient.medications?.length) throw new DomainError('Explicit allergy and medication history evidence is required; record no-known/no-current entries when applicable')
+    if (prescription.patient.identityVerificationStatus !== 'confirmed' || !prescription.patient.identityReference?.trim() || !prescription.patient.identityVerifiedAt || !prescription.patient.identityVerifiedBy?.id) throw new DomainError("Check the patient's ID and record it on the patient page before the review.")
+    if (!prescription.patient.allergies?.length || !prescription.patient.medications?.length) throw new DomainError("Record the patient's allergies and current medications first (or record that there are none).")
     const fillNumbers = prescription.items.map((item: any) => currentFillNumber(item))
     const fillNumber = Math.max(...fillNumbers)
     if (!fillNumbers.length || fillNumbers.some((value: number) => value !== fillNumber)) throw new DomainError('Prescription items are not aligned to one fill review')
@@ -141,7 +141,7 @@ export async function recordPrescriptionClinicalSafetyReview(
       take: 100,
       query: 'id drugReference { id } status marketingStatusSnapshot controlledScheduleSnapshot sourceName sourceVersion sourceReference reviewedAt',
     })
-    if (!drugReferenceIds.length || drugReviews.length !== drugReferenceIds.length) throw new DomainError('Every prescription item requires drug reference review evidence')
+    if (!drugReferenceIds.length || drugReviews.length !== drugReferenceIds.length) throw new DomainError("This medication has not been reviewed yet. Record its drug reference review under Credential review.")
     for (const review of drugReviews) assertDrugReferenceEligibleForBoundedDispensing({ sourceVerified: review.status === 'active', marketingStatus: review.marketingStatusSnapshot, controlledSchedule: review.controlledScheduleSnapshot, sourceName: review.sourceName, sourceVersion: review.sourceVersion, sourceReference: review.sourceReference, reviewedAt: review.reviewedAt })
     const approval = await createHumanApproval(transactionContext, { organizationId: prescription.organization.id, locationId: prescription.location.id, actorId: userId, actionType: 'clinical_safety_review', reason: args.reason, attested: args.attested, evidence: { prescriptionId: prescription.id, fillId: fill?.id || null, itemVersion: fill?.itemVersion || null, authorityVersion: fill?.authorityVersion || null, fillNumber, outcome: args.outcome, reviewReference: args.reviewReference.trim(), softwareClinicalDecisionPerformed: false } })
     const review = await sudo.query.ClinicalSafetyReview.createOne({

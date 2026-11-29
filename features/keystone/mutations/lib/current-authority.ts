@@ -15,6 +15,6 @@ export async function assertCurrentTransactionActor(context: Context) {
   const session = context.session as any
   if (session.tokenVersion !== undefined && Number(session.tokenVersion) !== actor.tokenVersion) throw new DomainError('Current session was revoked')
   for (const permission of Object.keys(permissions)) {
-    if (session.data?.role?.[permission] === true && (actor.role as any)?.[permission] !== true) throw new DomainError('Current operator permission was revoked')
+    if (session.data?.role?.[permission] === true && (actor.role as any)?.[permission] !== true) throw new DomainError("Your permission for this step was removed. Ask the store administrator.")
   }
 }

@@ -39,7 +39,7 @@ export async function intakePharmacyPrescription(
 ) {
   requirePermission(context, 'canManagePrescriptions')
   if (!['paper', 'phone'].includes(args.source)) {
-    throw new DomainError('Bounded launch intake supports only operator-reviewed paper or phone sources; eRx, transfer conversion, and generic manual intake require their dedicated authority and evidence workflows')
+    throw new DomainError("Only paper and phone prescriptions can be entered here.")
   }
   if (!args.prescriptionNumber?.trim() || !args.items.length) throw new DomainError('Prescription number and at least one item are required')
   if (args.items.length !== 1) throw new DomainError('Enter one prescription item per prescription')
@@ -63,7 +63,7 @@ export async function intakePharmacyPrescription(
     if (existing) {
       if (!existing.organization?.id || !existing.location?.id) throw new DomainError('Prescription replay scope is incomplete; operator reconciliation is required')
       await requireTenantMembership(transactionContext, { organizationId: existing.organization.id, locationId: existing.location.id, pharmacist: true })
-      if (!existing.intakeRequestFingerprint || existing.intakeRequestFingerprint !== requestFingerprint) throw new DomainError('Prescription number is already bound to different or legacy intake evidence; do not replay it')
+      if (!existing.intakeRequestFingerprint || existing.intakeRequestFingerprint !== requestFingerprint) throw new DomainError("That prescription number is already in use. Enter a different number.")
       return { success: true, reused: true, prescriptionId: existing.id, status: existing.status, approvalId: existing.approval?.id }
     }
     const { userId } = await requireTenantMembership(transactionContext, {
@@ -73,7 +73,7 @@ export async function intakePharmacyPrescription(
     })
     const organization: any = await sudo.query.Organization.findOne({ where: { id: args.organizationId }, query: 'id prescriptionFillPolicy' })
     parseFillPolicy(organization?.prescriptionFillPolicy)
-    if (!organization?.prescriptionFillPolicy?.approvalId) throw new DomainError('Fill policy requires recorded pharmacist approval before intake')
+    if (!organization?.prescriptionFillPolicy?.approvalId) throw new DomainError("Set the pharmacy's fill policy under Credential review before entering prescriptions.")
     const [products, patient, prescriber] = await Promise.all([
       sudo.query.Product.findMany({
         where: { id: { in: [...new Set(args.items.map((item) => item.productId))] } },
@@ -92,7 +92,7 @@ export async function intakePharmacyPrescription(
     }
     const drugReferenceIds = [...new Set(products.map((product: any) => product.drugReference.id))] as string[]
     const drugReviews = await sudo.query.DrugReferenceReview.findMany({ where: { organization: { id: { equals: args.organizationId } }, drugReference: { id: { in: drugReferenceIds } }, status: { equals: 'active' } }, take: 100, query: 'id status marketingStatusSnapshot controlledScheduleSnapshot sourceName sourceVersion sourceReference reviewedAt drugReference { id }' })
-    if (drugReviews.length !== drugReferenceIds.length) throw new DomainError('Every prescription item requires drug reference review evidence')
+    if (drugReviews.length !== drugReferenceIds.length) throw new DomainError("This medication has not been reviewed yet. Record its drug reference review under Credential review.")
     for (const review of drugReviews) assertDrugReferenceEligibleForBoundedDispensing({ sourceVerified: review.status === 'active', marketingStatus: review.marketingStatusSnapshot, controlledSchedule: review.controlledScheduleSnapshot, sourceName: review.sourceName, sourceVersion: review.sourceVersion, sourceReference: review.sourceReference, reviewedAt: review.reviewedAt })
     const approval = await createHumanApproval(transactionContext, {
       organizationId: args.organizationId,

@@ -64,7 +64,7 @@ export async function requireTenantMembership(
     ? activeMemberships.find(hasCurrentCredentialEvidence)
     : activeMemberships.find((entry: any) => !entry.location) || activeMemberships[0]
   if (!membership && input.pharmacist) {
-    throw new DomainError('Current organization-recorded pharmacist credential review evidence is required; the software does not validate licensure')
+    throw new DomainError("A pharmacist licence review must be on file for you before this step. Ask the store administrator to record it under Credential review.")
   }
   return { userId, membership: membership || activeMemberships[0] }
 }

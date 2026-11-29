@@ -35,7 +35,7 @@ export function isValidNpi(value: string | null | undefined) {
 }
 
 export function assertPrescriptionClinicallyEligible(input: PrescriptionClinicalEligibility, now = Date.now()) {
-  if (input.sourceVerificationStatus !== 'human_verified') throw new DomainError('Prescription source must be verified by an authorized human')
+  if (input.sourceVerificationStatus !== 'human_verified') throw new DomainError("A pharmacist must verify the prescription first.")
   const timeZone = input.location?.timezone
   if (!calendarDateNotFuture(input.writtenAt, timeZone, now)) throw new DomainError('Prescription written date is invalid')
   // A prescription that expires on May 5 can still be filled on May 5 at the pharmacy.
@@ -55,6 +55,6 @@ export function assertPrescriptionClinicallyEligible(input: PrescriptionClinical
     || !Number.isFinite(credentialExpiry)
     || credentialExpiry <= now
   ) {
-    throw new DomainError('Current organization-recorded prescriber identity and credential review evidence is required')
+    throw new DomainError("This prescriber's licence has not been checked yet. Record it under Credential review, or choose another prescriber.")
   }
 }

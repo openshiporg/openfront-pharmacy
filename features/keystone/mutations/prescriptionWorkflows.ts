@@ -27,9 +27,9 @@ const SAFETY_QUERY = `
 
 async function assertPrescriptionSafetyEvidence(context: Context, prescription: any, fillSpecific = false) {
   if (prescription.patient?.identityVerificationStatus !== 'confirmed' || !prescription.patient?.identityReference?.trim() || !prescription.patient?.identityVerifiedAt || !prescription.patient?.identityVerifiedBy?.id) {
-    throw new DomainError('Current operator-recorded patient identity evidence is required')
+    throw new DomainError("Check the patient's ID and record it on the patient page first.")
   }
-  if (!prescription.patient.allergies?.length || !prescription.patient.medications?.length) throw new DomainError('Explicit allergy and medication history evidence is required for this fill')
+  if (!prescription.patient.allergies?.length || !prescription.patient.medications?.length) throw new DomainError("Record the patient's allergies and current medications first (or record that there are none).")
   const fillNumbers = prescription.items.map((item: any) => currentFillNumber(item))
   const fillNumber = Math.max(...fillNumbers)
   if (!fillNumbers.length || fillNumbers.some((value: number) => value !== fillNumber)) throw new DomainError('Prescription items are not aligned to one fill review')
@@ -51,10 +51,10 @@ async function assertPrescriptionSafetyEvidence(context: Context, prescription: 
     take: 100,
     query: 'id status marketingStatusSnapshot controlledScheduleSnapshot sourceName sourceVersion sourceReference reviewedAt',
   })
-  if (!drugReferenceIds.length || drugReviews.length !== drugReferenceIds.length) throw new DomainError('Current drug reference review evidence is required')
+  if (!drugReferenceIds.length || drugReviews.length !== drugReferenceIds.length) throw new DomainError("This medication has not been reviewed yet. Record its drug reference review under Credential review.")
   for (const drugReview of drugReviews) {
     assertDrugReferenceEligibleForBoundedDispensing({ sourceVerified: drugReview.status === 'active', marketingStatus: drugReview.marketingStatusSnapshot, controlledSchedule: drugReview.controlledScheduleSnapshot, sourceName: drugReview.sourceName, sourceVersion: drugReview.sourceVersion, sourceReference: drugReview.sourceReference, reviewedAt: drugReview.reviewedAt })
-    if (new Date(drugReview.reviewedAt).getTime() > new Date(review.reviewedAt).getTime()) throw new DomainError('Drug reference evidence changed after the clinical safety review')
+    if (new Date(drugReview.reviewedAt).getTime() > new Date(review.reviewedAt).getTime()) throw new DomainError("The medication's details changed after the safety review. Do the safety review again.")
   }
   return review
 }
@@ -298,7 +298,7 @@ export async function recordPrescriptionDispensing(
   if (!args.idempotencyKey?.trim()) throw new DomainError('Idempotency key is required')
   if (!['offered_accepted', 'offered_declined'].includes(args.counselingOutcome)) throw new DomainError('Counseling offer outcome must be recorded')
   const auxiliaryWarnings = [...new Set((args.auxiliaryWarnings || []).map((value) => value.trim()).filter(Boolean))]
-  if (!auxiliaryWarnings.length || auxiliaryWarnings.length > 20 || auxiliaryWarnings.some((value) => value.length > 200)) throw new DomainError('Auxiliary warning evidence is invalid')
+  if (!auxiliaryWarnings.length || auxiliaryWarnings.length > 20 || auxiliaryWarnings.some((value) => value.length > 200)) throw new DomainError("One of the label warnings is not valid. Check the wording and try again.")
   const result = await recordDispensingInTransaction(args, auxiliaryWarnings, hold, context)
   // Filled into will-call: tell the patient it is ready (once per fill, after commit).
   if (hold && args.fillId && result?.status === 'ready_for_pickup') await notifyPrescriptionReady(context, { prescriptionId: args.prescriptionId, fillId: args.fillId })
