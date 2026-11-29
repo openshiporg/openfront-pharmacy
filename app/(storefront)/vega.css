@@ -117,5 +117,10 @@
 @media (max-width: 767px) {
   .storefront-brand :is(a[href], button, select, summary, [role="button"], [role="tab"]) { min-height: 44px; }
   .storefront-brand :is(button, select) { min-width: 44px; }
+  /* Short links (header "Store", "Edit") and phone/email links get a finger-sized box too. */
+  .storefront-brand :is(header, nav) a[href] { min-width: 44px; justify-content: center; }
+  .storefront-brand a:is([href^="tel:"], [href^="mailto:"]) { display: inline-flex; align-items: center; }
+  .storefront-brand label:has(> input[type="checkbox"]) { min-height: 44px; align-items: center; }
+  .storefront-brand input[type="checkbox"] { width: 1.5rem; height: 1.5rem; flex-shrink: 0; margin-top: 0; }
   .storefront-brand :is(input:not([type="checkbox"], [type="radio"], [type="hidden"]), textarea) { min-height: 44px; }
 }

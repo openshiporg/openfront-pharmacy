@@ -33,7 +33,7 @@ export async function CheckoutPage() {
         <CheckoutForm providers={providers} pickupEnabled={cart.location.pickupEnabled} deliveryEnabled={cart.location.deliveryEnabled} defaultEmail={customer?.email} defaultName={customer?.name} stripeKey={process.env.NEXT_PUBLIC_STRIPE_KEY || null} totalLabel={formatMoney(cart.totalAmount, currencyCode)} pickupHours={pickupHours} />
       </section>
       <aside aria-label="Order summary" className="h-fit rx-panel p-6 lg:sticky lg:top-28">
-        <div className="flex items-baseline justify-between gap-3"><h2 className="font-semibold">Order summary</h2><Link href="/cart" className="text-sm font-semibold text-primary">Edit</Link></div>
+        <div className="flex items-baseline justify-between gap-3"><h2 className="font-semibold">Order summary</h2><Link href="/cart" className="inline-flex min-w-11 items-center justify-center text-sm font-semibold text-primary">Edit</Link></div>
         <ul className="my-5 grid gap-2.5 text-sm">{cart.items.map((item) => <li key={item.id} className="flex justify-between gap-3"><span className="min-w-0 truncate"><span className="rx-num text-muted-foreground">{item.quantity}×</span> {item.product.title}</span><span className="rx-num">{formatMoney(item.unitPriceAmount * item.quantity, currencyCode)}</span></li>)}</ul>
         <CartSummary {...cart} currencyCode={currencyCode} />
       </aside>

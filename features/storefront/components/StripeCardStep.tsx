@@ -24,8 +24,11 @@ function loadStripeJs() {
     const script = document.createElement('script')
     script.src = 'https://js.stripe.com/v3'
     script.async = true
-    script.onload = () => resolve()
-    script.onerror = () => { stripeScript = null; reject(new Error('Stripe could not be loaded')) }
+    // A script that neither loads nor errors (stalled connection) counts as failed after 15 seconds.
+    const fail = () => { window.clearTimeout(timer); stripeScript = null; script.remove(); reject(new Error('Stripe could not be loaded')) }
+    const timer = window.setTimeout(fail, 15000)
+    script.onload = () => { window.clearTimeout(timer); resolve() }
+    script.onerror = fail
     document.head.appendChild(script)
   })
   return stripeScript
@@ -93,6 +96,8 @@ export function StripeCardStep({ publishableKey, clientSecret, returnUrl, totalL
   const [ready, setReady] = useState(false)
   const [pending, setPending] = useState(false)
   const [error, setError] = useState('')
+  const [loadFailed, setLoadFailed] = useState(false)
+  const [attempt, setAttempt] = useState(0)
 
   useEffect(() => {
     let element: StripeElement | null = null
@@ -105,9 +110,9 @@ export function StripeCardStep({ publishableKey, clientSecret, returnUrl, totalL
       element.mount(mountRef.current)
       stripeRef.current = { stripe, elements }
       setReady(true)
-    }).catch(() => setError('Card payment could not be loaded. Check your connection and try again.'))
+    }).catch(() => { if (cancelled) return; setLoadFailed(true); setError('The card form did not load. Check your connection, then try again. You have not been charged.') })
     return () => { cancelled = true; element?.destroy() }
-  }, [clientSecret, publishableKey])
+  }, [clientSecret, publishableKey, attempt])
 
   async function pay() {
     const current = stripeRef.current
@@ -127,6 +132,7 @@ export function StripeCardStep({ publishableKey, clientSecret, returnUrl, totalL
   return <div className="grid w-full min-w-0 gap-4">
     <div ref={mountRef} className="min-h-24 w-full min-w-0" aria-busy={!ready} />
     {error && <p role="alert" className="rounded-2xl bg-destructive/10 px-4 py-3 text-sm text-destructive">{error}</p>}
+    {loadFailed && !ready && <button type="button" onClick={() => { setError(''); setLoadFailed(false); setAttempt((value) => value + 1) }} className={`${buttonClass} min-h-12 w-full`}>Load the card form again</button>}
     <button type="button" onClick={pay} disabled={!ready || pending} className={payButtonClass || `${buttonClass} min-h-12 w-full`}>{pending ? 'Charging…' : payLabel || `Pay ${totalLabel}`}</button>
   </div>
 }

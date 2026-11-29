@@ -51,9 +51,20 @@ function localNow(timeZone: string, now: Date) {
 /** Open or closed right now in the location's time zone, and today's index (Sunday = 0). */
 export function openState(week: DayHours[], timeZone: string | null | undefined, now = new Date()) {
   const local = localNow(timeZone || 'America/New_York', now)
-  if (!local || local.day < 0) return { open: false, today: -1, todayHours: null as DayHours }
+  if (!local || local.day < 0) return { open: false, today: -1, todayHours: null as DayHours, opensNext: null as { day: number; time: string; today: boolean } | null }
   const todayHours = week[local.day]
-  return { open: Boolean(todayHours && local.time >= todayHours.open && local.time < todayHours.close), today: local.day, todayHours }
+  const open = Boolean(todayHours && local.time >= todayHours.open && local.time < todayHours.close)
+  // When closed: the next opening, today if it is still ahead, otherwise the next day with hours.
+  let opensNext: { day: number; time: string; today: boolean } | null = null
+  if (!open) {
+    if (todayHours && local.time < todayHours.open) opensNext = { day: local.day, time: todayHours.open, today: true }
+    else for (let step = 1; step <= 7 && !opensNext; step++) {
+      const day = (local.day + step) % 7
+      const hours = week[day]
+      if (hours) opensNext = { day, time: hours.open, today: false }
+    }
+  }
+  return { open, today: local.day, todayHours, opensNext }
 }
 
 export function formatTime(value: string) {
