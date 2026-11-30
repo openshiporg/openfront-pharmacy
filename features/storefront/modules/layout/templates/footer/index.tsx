@@ -24,7 +24,7 @@ function Column({ title, children, className }: { title: string; children: React
   </div>
 }
 
-const linkClass = 'rx-serif inline-flex min-h-8 items-center text-[16px] text-foreground/80 hover:text-primary max-sm:min-h-10 lg:min-h-[20px] lg:text-[13.5px]'
+const linkClass = 'rx-serif inline-flex min-h-8 items-center text-[16px] text-foreground/80 hover:text-primary max-md:min-h-11 max-md:min-w-11 lg:min-h-[20px] lg:text-[13.5px]'
 
 export default function Footer({ brand, location, categories = [] }: { brand: Pick<PublicPharmacyOperatorBrandProjection, 'displayName' | 'tagline' | 'logoIcon' | 'logoColor' | 'supportEmail' | 'supportPhone'>; location?: Pick<PublicPharmacyLocationProjection, 'name' | 'address' | 'phone' | 'hours' | 'timezone'> | null; categories?: StoreCategory[] }) {
   const address = formatAddress(location?.address)
