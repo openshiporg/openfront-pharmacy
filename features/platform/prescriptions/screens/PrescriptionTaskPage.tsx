@@ -2,7 +2,7 @@ import { notFound } from 'next/navigation'
 import { platformRequest } from '@/features/platform/lib/request'
 import type { PharmacyPrescriptionTaskProjection } from '@/features/pharmacy/contracts'
 import { TaskPage, TaskSection } from '@/features/platform/components/TaskPage'
-import { Callout, Field, ListBand, Mono, SectionTitle, TitleLine, humanize, statusTone } from '@/features/platform/components/rx-ui'
+import { Callout, Field, ListBand, Mono, SectionTitle, TitleLine, humanize, label, statusTone } from '@/features/platform/components/rx-ui'
 import { DispensingLabelCard } from '../components/DispensingLabelCard'
 import { PrescriptionFillWorkbench } from '../components/PrescriptionFillWorkbench'
 import { fillWorkbenchSelection, type PharmacyFillWorkbench } from '@/features/pharmacy/fills'
@@ -25,7 +25,7 @@ export async function PrescriptionTaskPage({ params }: { params: Promise<{ id: s
   const identityConfirmed = prescription.patientIdentityEvidenceRecorded && prescription.patientIdentityVerificationStatus === 'confirmed'
   return <TaskPage parent={{ label: 'Prescriptions', href: '/platform/prescriptions' }} meta="Prescription" title={prescription.prescriptionNumber} state={humanize(prescription.status)} tone={statusTone(prescription.status)} description={`${prescription.patientDisplayName} · ${prescription.prescriberName} · ${prescription.locationName}`}>
     <dl className="grid grid-cols-2 gap-x-6 gap-y-4 rounded-[6px] border border-border bg-card px-4 py-4 sm:grid-cols-4 sm:px-5">
-      <Field label="Source">{humanize(prescription.source)} · {humanize(prescription.sourceVerificationStatus)}</Field>
+      <Field label="Source">{label(prescription.source)}{prescription.sourceVerificationStatus === 'human_verified' ? ' · checked by staff' : prescription.sourceVerificationStatus ? ` · ${humanize(prescription.sourceVerificationStatus)}` : ''}</Field>
       <Field label="Prescriber">{humanize(prescription.prescriberVerificationStatus)}</Field>
       <Field label="Written">{prescription.writtenAt ? formatCalendarDate(prescription.writtenAt) : 'Not reported'}</Field>
       <Field label="Expires">{prescription.expiresAt ? formatCalendarDate(prescription.expiresAt) : 'Not reported'}</Field>
@@ -39,7 +39,16 @@ export async function PrescriptionTaskPage({ params }: { params: Promise<{ id: s
         <Field label="Refills left"><Mono>{item.refillsRemaining}</Mono></Field>
         <Field label="On hand"><Mono>{item.eligibleLots.reduce((sum, lot) => sum + lot.eligibleQuantity, 0)}</Mono></Field>
       </dl>
-      {item.eligibleLots.reduce((sum, lot) => sum + lot.eligibleQuantity, 0) < item.quantityPrescribed && <p role="status" className="mt-2 rounded-[5px] bg-amber-50 p-3 text-sm text-amber-900 dark:bg-amber-950/40 dark:text-amber-200">Not enough stock: {item.eligibleLots.reduce((sum, lot) => sum + lot.eligibleQuantity, 0)} on hand in usable lots, {item.quantityPrescribed} prescribed. Receive stock on Inventory before filling.</p>}
+      {(() => {
+        // Units still to come off the shelf for this item: open fills' remaining quantity, or the
+        // prescribed quantity before any fill exists. Filled, dispensed and closed prescriptions need none.
+        const onHand = item.eligibleLots.reduce((sum, lot) => sum + lot.eligibleQuantity, 0)
+        const itemFills = (workbench?.fills || []).filter((fill) => fill.prescriptionItemId === item.id)
+        const openFills = itemFills.filter((fill) => ['requested', 'approved', 'partially_dispensed'].includes(fill.status))
+        const stillNeeded = openFills.length ? openFills.reduce((sum, fill) => sum + fill.quantityRemaining, 0)
+          : !itemFills.length && !['dispensed', 'ready_for_pickup', 'cancelled', 'expired', 'transferred_out', 'rejected'].includes(prescription.status) ? item.quantityPrescribed : 0
+        return stillNeeded > onHand && <p role="status" className="mt-2 rounded-[5px] bg-amber-50 p-3 text-sm text-amber-900 dark:bg-amber-950/40 dark:text-amber-200">Not enough stock: {onHand} on hand in usable lots, {stillNeeded} still to fill. Receive stock on Inventory before filling.</p>
+      })()}
     </div>)}</div></TaskSection>
     <TaskSection title="Patient safety">
       <div className="mb-4"><TitleLine as="h3" title="Identity check" tone={identityConfirmed ? 'ok' : 'warn'} state={prescription.patientIdentityEvidenceRecorded ? humanize(prescription.patientIdentityVerificationStatus) : 'Not recorded'} /></div>
