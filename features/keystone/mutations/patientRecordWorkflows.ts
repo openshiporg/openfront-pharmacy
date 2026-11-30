@@ -76,7 +76,8 @@ export async function setPharmacyPatientArchived(
     const patient = await sudo.query.PatientProfile.findOne({ where: { id: args.patientId }, query: 'id archived organizations { id }' })
     if (!patient?.organizations?.length) throw new DomainError('Patient not found')
     const organizationId = patient.organizations[0].id
-    const { userId } = await requireTenantMembership(transactionContext, { organizationId, organizationWide: true })
+    // Any active membership in the patient's pharmacy: archiving hides a record, it changes no care data.
+    const { userId } = await requireTenantMembership(transactionContext, { organizationId })
     if (Boolean(patient.archived) === args.archived) return { success: true, reused: true, patientId: patient.id, status: args.archived ? 'archived' : 'active' }
     const approval = await createHumanApproval(transactionContext, { organizationId, actorId: userId, actionType: 'patient_record', reason: args.reason, attested: args.attested, evidence: { action: args.archived ? 'archive' : 'restore', patientId: patient.id } })
     await (transactionContext.prisma as any).patientProfile.update({ where: { id: patient.id }, data: { archived: args.archived } })
