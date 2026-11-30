@@ -37,8 +37,9 @@ export async function PrescriptionTaskPage({ params }: { params: Promise<{ id: s
         <Field label="Quantity"><Mono>{item.quantityPrescribed}</Mono></Field>
         <Field label="Days supply"><Mono>{item.daysSupply ?? '—'}</Mono></Field>
         <Field label="Refills left"><Mono>{item.refillsRemaining}</Mono></Field>
-        <Field label="Eligible lots"><Mono>{item.eligibleLots.length}</Mono></Field>
+        <Field label="On hand"><Mono>{item.eligibleLots.reduce((sum, lot) => sum + lot.eligibleQuantity, 0)}</Mono></Field>
       </dl>
+      {item.eligibleLots.reduce((sum, lot) => sum + lot.eligibleQuantity, 0) < item.quantityPrescribed && <p role="status" className="mt-2 rounded-[5px] bg-amber-50 p-3 text-sm text-amber-900 dark:bg-amber-950/40 dark:text-amber-200">Not enough stock: {item.eligibleLots.reduce((sum, lot) => sum + lot.eligibleQuantity, 0)} on hand in usable lots, {item.quantityPrescribed} prescribed. Receive stock on Inventory before filling.</p>}
     </div>)}</div></TaskSection>
     <TaskSection title="Patient safety">
       <div className="mb-4"><TitleLine as="h3" title="Identity check" tone={identityConfirmed ? 'ok' : 'warn'} state={prescription.patientIdentityEvidenceRecorded ? humanize(prescription.patientIdentityVerificationStatus) : 'Not recorded'} /></div>

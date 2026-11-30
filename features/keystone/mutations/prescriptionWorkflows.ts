@@ -406,7 +406,10 @@ async function recordDispensingInTransaction(
       query: 'id lotNumber status expirationDate quantityAvailable quantityQuarantined coldChainRequired coldChainEvidenceComplete recalls { status } product { id } location { id timezone }',
     })
     if (!lot || lot.location.id !== prescription.location.id || lot.product.id !== item.product?.id) throw new DomainError('Inventory lot does not match this prescription item and location')
-    if (!isLotEligible(lot) || lot.quantityAvailable - lot.quantityQuarantined < args.quantity) throw new DomainError('Inventory lot is not eligible for dispensing')
+    // Say which rule stopped it: a lot that cannot be used at all, or one with too few units.
+    if (!isLotEligible(lot)) throw new DomainError(`Lot ${lot.lotNumber} cannot be dispensed from: it is expired, recalled, on hold, or missing its cold-chain record.`)
+    const onHand = lot.quantityAvailable - lot.quantityQuarantined
+    if (onHand < args.quantity) throw new DomainError(`Lot ${lot.lotNumber} has only ${onHand} on hand; this fill needs ${args.quantity}. Receive more stock first, or release this fill.`)
 
     const approval = await createHumanApproval(transactionContext, {
       organizationId: prescription.organization.id,
