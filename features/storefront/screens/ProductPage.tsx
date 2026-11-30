@@ -132,6 +132,8 @@ export async function ProductPage({ params }: Props) {
       </aside>}
     </div>
 
+    {/* Keeps the end of the page (footer, theme switch, emergency line) clear of the phone buy bar below. */}
+    <style>{`@media (max-width: 639px) { .storefront-brand footer { padding-bottom: calc(76px + env(safe-area-inset-bottom)); } }`}</style>
     <div className="fixed inset-x-0 bottom-0 z-40 border-t border-[var(--rx-rule)] bg-card px-4 py-3 sm:hidden">
       <div className="flex items-center justify-between gap-3">
         <div className="min-w-0"><p className="truncate text-[15px] font-semibold">{product.title}</p><p className="rx-num text-[15px] text-primary">{price}</p></div>
