@@ -2,6 +2,7 @@ import { GraphQLError } from 'graphql'
 import type { Context } from '.keystone/types'
 import { GUEST_ORDER_QUERY, signedGuestOrderProjection } from './getGuestPharmacyOrder'
 import { DomainError } from './lib/errors'
+import { isFullyRefunded } from './lib/fulfillment-cancel'
 
 function userInputError(message: string) {
   return new GraphQLError(message, { extensions: { code: 'BAD_USER_INPUT' } })
@@ -50,5 +51,10 @@ export async function pharmacyCustomerAccount(_root: unknown, _args: unknown, co
   // Check only the session user's own link, exactly as pharmacyPatientPortal does.
   const linkedPatients = await context.sudo().query.PatientProfile.count({ where: { user: { id: { equals: userId } } } })
   const orders = await context.query.Order.findMany({ where: { customer: { id: { equals: userId } } }, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: 50, query: 'id orderNumber status totalAmount currencyCode createdAt lineItems { title quantity unitPriceAmount }' })
-  return { id: user.id, name: user.name, hasPatientProfile: linkedPatients > 0, orders }
+  // A fully refunded order reads Refunded in the list, the same as on its own page. Payment
+  // statuses are read only for the orders the scoped query above already returned for this user.
+  const ids = orders.map((order: any) => order.id)
+  const payments = ids.length ? await context.sudo().query.Payment.findMany({ where: { order: { id: { in: ids } } }, query: 'status order { id }' }) : []
+  const refunded = new Set(ids.filter((id: string) => isFullyRefunded(payments.filter((payment: any) => payment.order?.id === id).map((payment: any) => payment.status))))
+  return { id: user.id, name: user.name, hasPatientProfile: linkedPatients > 0, orders: orders.map((order: any) => refunded.has(order.id) ? { ...order, status: 'refunded' } : order) }
 }
