@@ -47,7 +47,7 @@ function Dropdown({ label, href, children }: { label: string; href: string; chil
   return <div className="group/menu relative">
     <Link href={href} className="rx-serif inline-flex min-h-10 items-center gap-1 whitespace-nowrap text-[16px] text-foreground hover:text-primary">{label}<ChevronDown aria-hidden="true" className="size-3.5 transition-transform group-focus-within/menu:rotate-180 group-hover/menu:rotate-180" /></Link>
     <div className="invisible absolute left-1/2 top-full z-40 min-w-56 -translate-x-1/2 pt-1 opacity-0 transition-opacity duration-150 group-focus-within/menu:visible group-focus-within/menu:opacity-100 group-hover/menu:visible group-hover/menu:opacity-100">
-      <div className="rx-panel grid p-1.5 shadow-[0_0_0_1px_var(--rx-rule),0_12px_28px_-12px_oklch(0.35_0.05_195/0.3)]">{children}</div>
+      <div className="rx-panel grid p-1.5 shadow-[0_0_0_1px_var(--rx-rule),0_12px_28px_-12px_var(--rx-shadow)]">{children}</div>
     </div>
   </div>
 }

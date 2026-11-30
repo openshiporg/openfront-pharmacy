@@ -1,3 +1,4 @@
+import { StoreThemeProvider } from '@/features/storefront/components/StoreTheme'
 import type { Metadata } from 'next'
 import { connection } from 'next/server'
 
@@ -19,7 +20,7 @@ export default async function NotFound() {
   // Rendered per request: the store's brand and cart come from the database, never at build time.
   await connection()
   const storefront = await getStorefront()
-  return <div className={`storefront-brand ${rxFontClass}`} style={storeBrandStyle(storefront?.brand.logoColor)}>
+  return <StoreThemeProvider><div className={`storefront-brand ${rxFontClass}`} style={storeBrandStyle(storefront?.brand.logoColor)}>
     <MainLayout><StoreNotFound /></MainLayout>
-  </div>
+  </div></StoreThemeProvider>
 }

@@ -70,7 +70,7 @@ export async function ProductPage({ params }: Props) {
           </ul>
           <Link href="/products" className="mt-2 flex min-h-11 items-center justify-between border-t border-[var(--rx-rule)] pt-2 text-[13px] font-semibold uppercase tracking-[0.06em] hover:text-primary">Shop all categories<ChevronRight aria-hidden="true" className="size-4" /></Link>
         </nav>}
-        <div className="rounded-2xl bg-[oklch(0.955_0.02_185)] p-5">
+        <div className="rounded-2xl bg-[var(--rx-wash)] p-5">
           <h2 className="text-[14px] font-semibold uppercase tracking-[0.06em]">Why shop with us?</h2>
           <ul className="mt-3 divide-y divide-[var(--rx-rule)]">
             <li className="flex gap-3 py-3"><MapPin aria-hidden="true" strokeWidth={1.5} className="size-8 shrink-0 rounded-full border border-primary/40 p-1.5 text-primary" /><span><span className="rx-serif block text-[17px] leading-tight">{location.name}</span><span className="text-[13.5px] text-muted-foreground">{address || 'Your local pharmacy'}</span></span></li>

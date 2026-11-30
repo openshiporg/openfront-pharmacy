@@ -61,7 +61,7 @@ function storeAppearance(host: HTMLElement) {
   const stroke = color('--input', '#cfe3e1')
   const rule = color('--rx-rule', '#dcebe9')
   return {
-    theme: 'stripe',
+    theme: host.closest('.dark') ? 'night' : 'stripe',
     variables: {
       colorPrimary: primary,
       colorBackground: field,

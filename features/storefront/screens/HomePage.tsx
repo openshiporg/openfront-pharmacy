@@ -78,16 +78,16 @@ export async function HomePage() {
   return <>
     {/* Hero */}
     <div className="px-4 pt-4 lg:p-0">
-      <section aria-labelledby="home-title" className="relative overflow-hidden rounded-[28px] bg-[oklch(0.3_0.05_200)] lg:rounded-none lg:bg-[oklch(0.955_0.02_185)]">
+      <section aria-labelledby="home-title" className="relative overflow-hidden rounded-[28px] bg-[var(--rx-hero)] lg:rounded-none lg:bg-[var(--rx-wash)]">
         <div className="absolute inset-y-0 left-[52%] right-0 lg:left-auto lg:w-[60%]">
           <Image src={brand.heroUrl || "/storefront/hero-pharmacist.jpg"} alt="" fill priority sizes="(max-width: 1024px) 50vw, 55vw" className="object-cover object-[100%_25%] lg:object-[70%_30%]" />
-          <div className="absolute inset-0 bg-gradient-to-r from-[oklch(0.3_0.05_200)] to-transparent to-[22%] lg:via-[oklch(0.955_0.02_185/0.35)] lg:via-25% lg:from-[oklch(0.955_0.02_185)] lg:to-transparent lg:to-60%" />
+          <div className="absolute inset-0 bg-gradient-to-r from-[var(--rx-hero)] to-transparent to-[22%] lg:via-[color-mix(in_oklch,var(--rx-wash)_35%,transparent)] lg:via-25% lg:from-[var(--rx-wash)] lg:to-transparent lg:to-60%" />
         </div>
         <div className="relative flex min-h-[236px] max-w-[58%] flex-col justify-center py-6 pl-5 text-white sm:min-h-[340px] sm:pl-8 lg:min-h-0 lg:max-w-[44rem] lg:px-8 lg:py-4 lg:text-foreground xl:px-12">
           <h1 id="home-title" className="rx-display text-balance text-[1.75rem] leading-[1.08] sm:text-[2.5rem] lg:max-w-[22ch] lg:text-[2.25rem] xl:text-[2.4rem]">{headline}</h1>
           <p className="mt-2 text-[15px] leading-snug text-white/90 lg:mt-1.5 lg:max-w-[48ch] lg:rx-serif lg:text-[17px] lg:text-foreground/85"><span className="lg:hidden">Refills and everyday health.</span><span className="max-lg:hidden">Prescriptions, refills and everyday health products from {location.name}.</span></p>
           <div className="mt-4 flex flex-col items-start gap-1 lg:mt-3 lg:flex-row lg:items-center lg:gap-3">
-            <Link href="/account#account-prescriptions" className={`${buttonClass} whitespace-nowrap max-lg:min-h-11 max-lg:bg-white max-lg:px-5 max-lg:text-[15px] max-lg:text-foreground lg:min-h-9 lg:px-4 lg:text-[15px]`}>Refill prescription</Link>
+            <Link href="/account#account-prescriptions" className={`${buttonClass} whitespace-nowrap max-lg:min-h-11 max-lg:bg-white max-lg:px-5 max-lg:text-[15px] max-lg:text-[oklch(0.26_0.03_205)] lg:min-h-9 lg:px-4 lg:text-[15px]`}>Refill prescription</Link>
             <Link href="/products" className={`${outlineButtonClass} whitespace-nowrap max-lg:min-h-11 max-lg:bg-transparent max-lg:px-0 max-lg:text-[15px] max-lg:font-medium max-lg:text-white max-lg:underline max-lg:underline-offset-4 max-lg:shadow-none lg:min-h-9 lg:px-4 lg:text-[15px]`}>Shop OTC products</Link>
           </div>
           <p className="mt-2 hidden items-start gap-2 lg:flex"><service.icon aria-hidden="true" strokeWidth={1.6} className="mt-0.5 size-5 text-primary" /><span><span className="rx-serif block text-[16px] leading-tight">{service.title}</span><span className="text-[13px] text-muted-foreground">{service.detail}</span></span></p>
@@ -121,7 +121,7 @@ export async function HomePage() {
     </nav>}
 
     {/* Trust strip */}
-    <section aria-label="Why shop with us" className="mt-8 border-y border-[var(--rx-rule)] bg-[oklch(0.955_0.02_185)] lg:mt-6">
+    <section aria-label="Why shop with us" className="mt-8 border-y border-[var(--rx-rule)] bg-[var(--rx-wash)] lg:mt-6">
       <ul className="grid gap-x-5 gap-y-4 px-5 py-5 sm:grid-cols-2 lg:grid-cols-4 lg:px-8 lg:py-3 xl:px-12">
         {trust.map(({ icon: Icon, title, detail }) => <li key={title} className="flex items-start gap-3 lg:items-center lg:gap-2.5">
           <Icon aria-hidden="true" strokeWidth={1.4} className="size-9 shrink-0 text-primary lg:size-7" />

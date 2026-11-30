@@ -35,11 +35,52 @@
   --rx-enamel-ink: oklch(0.99 0 0);
   --rx-gold: oklch(0.45 0.085 190);
   --rx-ease: cubic-bezier(0.23, 1, 0.32, 1);
+  /* Mint wash behind photos and bands, and the deep teal hero ground on phones. */
+  --rx-wash: oklch(0.955 0.02 185);
+  --rx-hero: oklch(0.3 0.05 200);
+  --rx-shadow: oklch(0.35 0.05 195 / 0.3);
 
   background-color: var(--background);
   color: var(--foreground);
   color-scheme: light;
   font-family: var(--font-geist-sans);
+}
+
+/* Dark: deep teal-ink ground, raised teal cards, brighter teal accents. Follows the customer's device
+   unless they pick Light or Dark in the footer. Text keeps at least 4.5:1 on every surface. */
+.dark .storefront-brand,
+.storefront-brand.dark {
+  --background: oklch(0.18 0.018 205);
+  --foreground: oklch(0.94 0.012 190);
+  --card: oklch(0.225 0.022 203);
+  --card-foreground: oklch(0.94 0.012 190);
+  --popover: oklch(0.225 0.022 203);
+  --popover-foreground: oklch(0.94 0.012 190);
+  --primary: oklch(0.74 0.1 185);
+  --primary-foreground: oklch(0.18 0.03 205);
+  --secondary: oklch(0.27 0.025 200);
+  --secondary-foreground: oklch(0.94 0.012 190);
+  --muted: oklch(0.26 0.022 200);
+  --muted-foreground: oklch(0.74 0.025 195);
+  --accent: oklch(0.3 0.04 192);
+  --accent-foreground: oklch(0.88 0.06 185);
+  --destructive: oklch(0.7 0.17 25);
+  --border: oklch(0.32 0.024 200);
+  --input: oklch(0.4 0.03 198);
+  --ring: oklch(0.74 0.1 185);
+
+  --rx-field: oklch(0.26 0.022 200);
+  --rx-rule: oklch(0.32 0.024 200);
+  --rx-red: oklch(0.74 0.1 185);
+  --rx-red-soft: oklch(0.36 0.06 190);
+  --rx-enamel: oklch(0.74 0.1 185);
+  --rx-enamel-ink: oklch(0.18 0.03 205);
+  --rx-gold: oklch(0.8 0.09 185);
+  --rx-wash: oklch(0.24 0.026 200);
+  --rx-hero: oklch(0.24 0.04 200);
+  --rx-shadow: oklch(0 0 0 / 0.55);
+
+  color-scheme: dark;
 }
 .storefront-brand ::selection { background: var(--rx-red-soft); color: var(--foreground); }
 
@@ -78,7 +119,7 @@
   .storefront-brand a.rx-drawer:hover,
   .storefront-brand .group:hover > .rx-drawer,
   .storefront-brand .group:hover .rx-drawer {
-    box-shadow: 0 0 0 1px var(--rx-rule), 0 10px 24px -14px oklch(0.35 0.05 195 / 0.28);
+    box-shadow: 0 0 0 1px var(--rx-rule), 0 10px 24px -14px var(--rx-shadow);
   }
 }
 
@@ -99,7 +140,7 @@
 }
 
 /* Product photo well: a soft mint studio ground. */
-.storefront-brand .rx-photo { background: oklch(0.95 0.02 185); }
+.storefront-brand .rx-photo { background: var(--rx-wash); }
 
 @media (prefers-reduced-motion: no-preference) {
   .storefront-brand .rx-settle > * { animation: rx-settle 420ms var(--rx-ease) both; }

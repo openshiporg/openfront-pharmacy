@@ -4,6 +4,7 @@ import { Mail, MapPin, Phone } from 'lucide-react'
 import type { PublicPharmacyLocationProjection, PublicPharmacyOperatorBrandProjection } from '@/features/pharmacy/contracts'
 import { OpenNow } from '../../../../components/LocationHours'
 import { StoreBrand } from '../../../../components/StoreBrand'
+import { StoreThemeSwitch } from '../../../../components/StoreTheme'
 import { categoryLabel } from '../../../../lib/categories'
 import type { StoreCategory } from '../../../../lib/data/store'
 import { formatAddress } from '../../../../lib/money'
@@ -51,6 +52,7 @@ export default function Footer({ brand, location, categories = [] }: { brand: Pi
       <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-center gap-x-6 gap-y-1 px-5 py-5 text-center sm:px-8 lg:py-3">
         <span className="rx-serif text-[15px] text-foreground/80 lg:text-[13px]">© {new Date().getFullYear()} {brand.displayName}. All rights reserved.</span>
         <span className="text-[13px] text-muted-foreground">In an emergency, call 911.</span>
+        <StoreThemeSwitch />
       </div>
     </div>
   </footer>
