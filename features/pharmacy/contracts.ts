@@ -388,6 +388,7 @@ export type PatientSafeProjection = {
   id: string
   patientNumber: string
   displayName: string
+  archived: boolean
   status: string
   email?: string | null
   phone?: string | null

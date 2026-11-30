@@ -1,6 +1,6 @@
 import { list, graphql } from '@keystone-6/core'
 import { denyAll } from '@keystone-6/core/access'
-import { json, relationship, select, text, timestamp, virtual } from '@keystone-6/core/fields'
+import { checkbox, json, relationship, select, text, timestamp, virtual } from '@keystone-6/core/fields'
 
 import { permissions } from '../access'
 import { requiredRelationshipDb } from './requiredRelationship'
@@ -76,6 +76,13 @@ export const PatientProfile = list({
         { label: 'None', value: 'none' },
       ],
       defaultValue: 'none',
+    }),
+    // Archive: set only by the owner/pharmacist archive workflow; never deleted. Archived patients leave the
+    // patient list and the prescription patient picker. Prescriptions, fills, payments and audit stay as they are.
+    archived: checkbox({
+      defaultValue: false,
+      access: { ...privateRead, create: denyAll, update: denyAll },
+      ui: { description: 'Archived patients are hidden from the patient list and pickers. Their prescriptions, fills and payments are kept.', createView: { fieldMode: 'hidden' }, itemView: { fieldMode: 'read' } },
     }),
     notes: text({ access: privateRead, ui: { displayMode: 'textarea', description: 'Minimum necessary operational note; do not use as a full medical record.' } }),
     user: relationship({ ref: 'User.patientProfile' }),

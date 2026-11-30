@@ -15,7 +15,7 @@ import { pharmacyCustomerPrescriptionRequests, pharmacyPrescriptionRequestQueue,
 import { adjustInventoryLot, quarantineRecallLots, receiveInventoryLot } from './inventoryWorkflows'
 import { configurePharmacyIntegrationProvider, ingestPharmacyIntegrationWebhook, refreshPharmacyExternalWorkflow, submitPharmacyExternalWorkflow, validatePharmacyPrescriber } from './integrationWorkflows'
 import { intakePharmacyPrescription } from './intakeWorkflows'
-import { createPharmacyPatient, recordPharmacyPatientAllergy, recordPharmacyPatientMedication, recordPharmacyPatientNoneKnown, updatePharmacyPatientContact } from './patientRecordWorkflows'
+import { createPharmacyPatient, recordPharmacyPatientAllergy, recordPharmacyPatientMedication, recordPharmacyPatientNoneKnown, setPharmacyPatientArchived, updatePharmacyPatientContact } from './patientRecordWorkflows'
 import { approvePrescriptionTransfer, linkPharmacyPatientAccount, requestPrescriptionRefill, requestPrescriptionTransfer, resolvePrescriptionRefill } from './patientWorkflows'
 import {
   pharmacyAuditTimeline,
@@ -591,6 +591,7 @@ export function extendGraphqlSchema(baseSchema: GraphQLSchema) {
         id: ID!
         patientNumber: String!
         displayName: String!
+        archived: Boolean!
         status: String!
         email: String
         phone: String
@@ -800,7 +801,7 @@ export function extendGraphqlSchema(baseSchema: GraphQLSchema) {
         pharmacyOrderQueue(first: Int, after: String, status: String, fulfillmentMethod: String): PharmacyOrderWorklist!
         pharmacyOrderTask(orderId: ID!): PharmacyOrderTask!
         pharmacyPatientAccountCandidates(patientId: ID!): [PharmacyTaskOption!]!
-        pharmacyPatientDirectory: [PatientSafeProjection!]!
+        pharmacyPatientDirectory(archived: Boolean): [PatientSafeProjection!]!
         pharmacyPatientPortal: PharmacyPatientPortal!
         pharmacyPatientSafeView(patientId: ID!): PatientSafeProjection!
         pharmacyIntegrationStatus: [PharmacyIntegrationStatus!]!
@@ -842,6 +843,7 @@ export function extendGraphqlSchema(baseSchema: GraphQLSchema) {
         pickupPrescriptionFill(prescriptionId: ID!, fillId: ID!, expectedFillVersion: Int!, cashReceivedAmount: Int!, idempotencyKey: String!, reason: String!, attested: Boolean!, tenderMethod: String, paymentIntentId: String): PharmacyPrescriptionActionResult!
         returnPrescriptionFillToStock(prescriptionId: ID!, fillId: ID!, expectedFillVersion: Int!, cause: String!, idempotencyKey: String!, reason: String!, attested: Boolean!): PharmacyFillCommandResult!
         createPharmacyPatient(organizationId: ID!, patientNumber: String!, firstName: String!, lastName: String!, dateOfBirth: String!, email: String, phone: String, preferredContactMethod: String!, address: JSON, identityMethod: String!, identityReference: String!, reason: String!, attested: Boolean!): PharmacyPatientRecordResult!
+        setPharmacyPatientArchived(patientId: ID!, archived: Boolean!, reason: String!, attested: Boolean!): PharmacyPatientRecordResult!
         updatePharmacyPatientContact(patientId: ID!, email: String, phone: String, preferredContactMethod: String!, address: JSON, idempotencyKey: String!, reason: String!, attested: Boolean!): PharmacyPatientRecordResult!
         recordPharmacyPatientAllergy(patientId: ID!, allergen: String!, reaction: String!, severity: String!, source: String!, sourceReference: String!, idempotencyKey: String!, reason: String!, attested: Boolean!): PharmacyPatientHistoryResult!
         recordPharmacyPatientMedication(patientId: ID!, medicationName: String!, directions: String, source: String!, sourceReference: String!, idempotencyKey: String!, reason: String!, attested: Boolean!): PharmacyPatientHistoryResult!
@@ -955,6 +957,7 @@ export function extendGraphqlSchema(baseSchema: GraphQLSchema) {
         pickupPrescriptionFill,
         returnPrescriptionFillToStock,
         createPharmacyPatient,
+        setPharmacyPatientArchived,
         updatePharmacyPatientContact,
         recordPharmacyPatientAllergy,
         recordPharmacyPatientMedication,

@@ -63,6 +63,28 @@ export async function createPharmacyPatient(
   })
 }
 
+/** Archive or restore a patient. Owner and pharmacist only; prescriptions, fills, payments and audit are never touched. */
+export async function setPharmacyPatientArchived(
+  _root: unknown,
+  args: { patientId: string; archived: boolean; reason: string; attested: boolean },
+  context: Context,
+) {
+  requirePermission(context, 'canManagePatients')
+  requirePermission(context, 'canReviewPrescriptions')
+  return withDomainTransaction(context, [`patient:${args.patientId}`], async (transactionContext) => {
+    const sudo = transactionContext.sudo()
+    const patient = await sudo.query.PatientProfile.findOne({ where: { id: args.patientId }, query: 'id archived organizations { id }' })
+    if (!patient?.organizations?.length) throw new DomainError('Patient not found')
+    const organizationId = patient.organizations[0].id
+    const { userId } = await requireTenantMembership(transactionContext, { organizationId, organizationWide: true })
+    if (Boolean(patient.archived) === args.archived) return { success: true, reused: true, patientId: patient.id, status: args.archived ? 'archived' : 'active' }
+    const approval = await createHumanApproval(transactionContext, { organizationId, actorId: userId, actionType: 'patient_record', reason: args.reason, attested: args.attested, evidence: { action: args.archived ? 'archive' : 'restore', patientId: patient.id } })
+    await (transactionContext.prisma as any).patientProfile.update({ where: { id: patient.id }, data: { archived: args.archived } })
+    await recordAudit(transactionContext, { eventKey: `patient.${args.archived ? 'archived' : 'restored'}:${patient.id}:${approval.id}`, organizationId, actorId: userId, patientId: patient.id, eventType: args.archived ? 'patient.archived' : 'patient.restored', resourceType: 'PatientProfile', resourceId: patient.id, metadata: { approvalId: approval.id } })
+    return { success: true, reused: false, patientId: patient.id, status: args.archived ? 'archived' : 'active' }
+  })
+}
+
 export async function updatePharmacyPatientContact(
   _root: unknown,
   args: { patientId: string; email?: string | null; phone?: string | null; preferredContactMethod: string; address?: Record<string, unknown> | null; idempotencyKey: string; reason: string; attested: boolean },

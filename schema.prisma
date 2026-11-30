@@ -750,6 +750,7 @@ model PatientProfile {
   identityVerifiedById             String?                @map("identityVerifiedBy")
   identityEvidence                 Json?
   preferredContactMethod           String?                @default("none")
+  archived                         Boolean                @default(false)
   notes                            String                 @default("")
   user                             User?                  @relation("PatientProfile_user", fields: [userId], references: [id])
   userId                           String?                @unique @map("user")

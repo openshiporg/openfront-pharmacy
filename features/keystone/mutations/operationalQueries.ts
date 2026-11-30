@@ -160,7 +160,7 @@ export async function pharmacyPrescriptionIntakeOptions(_root: unknown, _args: u
   const [organizations, locations, patients, prescribers, products] = await Promise.all([
     sudo.query.Organization.findMany({ where: { id: { in: scope.organizationIds } }, orderBy: { name: 'asc' }, query: 'id name' }),
     sudo.query.PharmacyLocation.findMany({ where: { id: { in: scope.locationIds } }, orderBy: { name: 'asc' }, query: 'id name timezone organization { id }' }),
-    sudo.query.PatientProfile.findMany({ where: { organizations: { some: { id: { in: scope.organizationIds } } }, status: { equals: 'active' } }, orderBy: { createdAt: 'desc' }, take: 200, query: 'id displayName patientNumber organizations { id }' }),
+    sudo.query.PatientProfile.findMany({ where: { organizations: { some: { id: { in: scope.organizationIds } } }, status: { equals: 'active' }, archived: { equals: false } }, orderBy: { createdAt: 'desc' }, take: 200, query: 'id displayName patientNumber organizations { id }' }),
     sudo.query.Prescriber.findMany({ where: { organization: { id: { in: scope.organizationIds } } }, orderBy: { name: 'asc' }, take: 200, query: 'id name verificationStatus organization { id }' }),
     sudo.query.Product.findMany({ where: { organization: { id: { in: scope.organizationIds } }, location: { id: { in: scope.locationIds } }, status: { equals: 'published' }, prescriptionRequirement: { in: ['prescription_required', 'pharmacist_review_required'] } }, orderBy: { title: 'asc' }, take: 200, query: 'id title sku organization { id } location { id }' }),
   ])
@@ -989,6 +989,7 @@ function patientSafeProjection(record: any) {
     id: record.id,
     patientNumber: record.patientNumber,
     displayName: record.displayName,
+    archived: Boolean(record.archived),
     status: record.status,
     preferredContactMethod: record.preferredContactMethod,
     identityVerificationStatus: record.identityVerificationStatus,
@@ -1076,15 +1077,15 @@ export async function pharmacyPatientPortal(_root: unknown, _args: unknown, cont
   }
 }
 
-export async function pharmacyPatientDirectory(_root: unknown, _args: unknown, context: Context) {
+export async function pharmacyPatientDirectory(_root: unknown, args: { archived?: boolean | null }, context: Context) {
   requireAny(context, ['canManagePatients', 'canManagePrescriptions'])
   requirePatientPrivateData(context)
   const scope = await tenantScope(context)
   const records = await context.sudo().query.PatientProfile.findMany({
-    where: { organizations: { some: { id: { in: scope.organizationIds } } } },
+    where: { organizations: { some: { id: { in: scope.organizationIds } } }, archived: { equals: Boolean(args?.archived) } },
     orderBy: { createdAt: 'desc' },
     take: 100,
-    query: 'id patientNumber displayName status preferredContactMethod identityVerificationStatus identityReference identityVerifiedAt organizations { name } consents(orderBy: { grantedAt: desc }) { accepted grantedAt revokedAt } allergies(orderBy: { recordedAt: desc }, take: 100) { id allergen reaction severity status source recordedAt } medications(orderBy: { recordedAt: desc }, take: 100) { id medicationName directions status source recordedAt } prescriptionsCount',
+    query: 'id patientNumber displayName archived status preferredContactMethod identityVerificationStatus identityReference identityVerifiedAt organizations { name } consents(orderBy: { grantedAt: desc }) { accepted grantedAt revokedAt } allergies(orderBy: { recordedAt: desc }, take: 100) { id allergen reaction severity status source recordedAt } medications(orderBy: { recordedAt: desc }, take: 100) { id medicationName directions status source recordedAt } prescriptionsCount',
   })
   return records.map(patientSafeProjection)
 }
@@ -1095,7 +1096,7 @@ export async function pharmacyPatientSafeView(_root: unknown, args: { patientId:
   const scope = await tenantScope(context)
   const patient = await context.sudo().query.PatientProfile.findOne({
     where: { id: args.patientId },
-    query: 'id patientNumber displayName status email phone address preferredContactMethod identityVerificationStatus identityReference identityVerifiedAt organizations { id name } consents(orderBy: { grantedAt: desc }) { accepted grantedAt revokedAt } allergies(orderBy: { recordedAt: desc }, take: 100) { id allergen reaction severity status source recordedAt } medications(orderBy: { recordedAt: desc }, take: 100) { id medicationName directions status source recordedAt } prescriptionsCount',
+    query: 'id patientNumber displayName archived status email phone address preferredContactMethod identityVerificationStatus identityReference identityVerifiedAt organizations { id name } consents(orderBy: { grantedAt: desc }) { accepted grantedAt revokedAt } allergies(orderBy: { recordedAt: desc }, take: 100) { id allergen reaction severity status source recordedAt } medications(orderBy: { recordedAt: desc }, take: 100) { id medicationName directions status source recordedAt } prescriptionsCount',
   })
   if (!patient || !patient.organizations?.some((organization: any) => scope.organizationIds.includes(organization.id))) throw new DomainError('Patient not found')
   // Contact details are returned only on the single-patient view, for the contact update form.

@@ -60,3 +60,14 @@ export async function updatePatientContactAction(input: { patientId: string; ema
   revalidatePath(`/dashboard/platform/patients/${input.patientId}`)
   return { success: true as const }
 }
+
+export async function setPatientArchivedAction(input: { patientId: string; archived: boolean; reason: string; attested: boolean }) {
+  const response = await platformRequest<{ setPharmacyPatientArchived: { success: boolean } }>(
+    'mutation PatientArchive($patientId: ID!, $archived: Boolean!, $reason: String!, $attested: Boolean!) { setPharmacyPatientArchived(patientId: $patientId, archived: $archived, reason: $reason, attested: $attested) { success } }',
+    input,
+  )
+  if (!response.success) return { success: false as const, error: response.error }
+  revalidatePath('/dashboard/platform/patients')
+  revalidatePath(`/dashboard/platform/patients/${input.patientId}`)
+  return { success: true as const }
+}
