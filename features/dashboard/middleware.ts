@@ -4,7 +4,7 @@ import { getServerGraphQLTarget } from "@/features/dashboard/lib/getBaseUrl";
 import { GraphQLClient } from 'graphql-request';
 import { safeErrorSummary, sanitizeDashboardRedirect } from './lib/security';
 import { isDashboardRoute, publicSignUpsAllowed } from './lib/authFlow';
-import { canUsePlatformPage } from './lib/sidebarAccess';
+import { canUsePlatformPage, canUseRecordList } from './lib/sidebarAccess';
 
 const basePath = "/dashboard";
 
@@ -52,7 +52,7 @@ export async function getAuthenticatedUser(request: NextRequest) {
         ... on User {
           id
           role {
-            canAccessDashboard canManageUsers canManageCatalog canManagePatients canManagePrescriptions canReviewPrescriptions
+            canAccessDashboard canManageUsers canManageRoles canManageCatalog canManagePatients canManagePrescriptions canReviewPrescriptions
             canDispenseMedications canManageOrders canManagePayments canManageInventory canManageRecalls canManageIntegrations canViewAuditLogs
           }
         }
@@ -136,6 +136,12 @@ export async function handleDashboardRoutes(
   // Check role permissions
   if (user && !isNoAccessRoute && !user.role?.canAccessDashboard) {
     return NextResponse.redirect(new URL(`${basePath}/no-access`, request.url));
+  }
+
+  // Users and Roles record lists only for roles that manage them; others get the dashboard 404 page.
+  const recordList = pathname.slice(`${basePath}/`.length).split('/')[0];
+  if (user && (recordList === 'users' || recordList === 'roles') && !canUseRecordList(`/${recordList}`, user)) {
+    return NextResponse.rewrite(new URL(`${basePath}/__not-found`, request.url), { status: 404 });
   }
 
   // A platform page the role cannot use is a 404 before anything renders, so no page data is sent.
