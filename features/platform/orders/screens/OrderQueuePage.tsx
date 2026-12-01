@@ -64,7 +64,7 @@ export async function OrderQueuePage({ searchParams }: { searchParams?: Promise<
     const priority = strongestPriority(statePriority, exceptions.length ? 'attention' : 'routine')
     // Order ahead: an order for a later pickup waits as "Scheduled" until an hour before its time
     // (worked out when the queue is read), so it does not sit in front of orders to prepare now.
-    const scheduledLater = !closed && order.fulfillmentStatus === 'pending' && Boolean(order.pickupAt) && new Date(order.pickupAt as string).getTime() - Date.now() > 60 * 60_000
+    const scheduledLater = !closed && ['pending', 'preparing', 'in_progress'].includes(order.fulfillmentStatus) && !['payment_failed', 'refunded', 'refund_pending'].includes(order.paymentStatus) && Boolean(order.pickupAt) && new Date(order.pickupAt as string).getTime() - Date.now() > 60 * 60_000
     const decision = scheduledLater
       ? { label: 'Scheduled', hint: `The customer picks this up ${formatDateTime(order.pickupAt, timeZone)}. Start preparing closer to that time.` }
       : orderDecision(order.fulfillmentStatus, order.paymentStatus, order.status)
