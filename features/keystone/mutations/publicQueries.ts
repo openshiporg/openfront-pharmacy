@@ -1,4 +1,12 @@
 import { normalizeWeeklyHours } from '../../pharmacy/hours'
+import { weekWithClosedDates } from '../../pharmacy/pickup-slots'
+
+/** The weekly hours customers see: a date the location marked closed reads closed this week. */
+function publicWeeklyHours(value: unknown, timeZone: string | null | undefined) {
+  const hours = normalizeWeeklyHours(value)
+  if (!hours?.closedDates?.length) return hours
+  return { store: weekWithClosedDates(hours.store, timeZone, hours.closedDates), pharmacy: weekWithClosedDates(hours.pharmacy, timeZone, hours.closedDates) }
+}
 import { createHash } from 'node:crypto'
 import type { Context } from '.keystone/types'
 import { eligibleLotQuantity } from '../workflows/lot-eligibility'
@@ -190,7 +198,7 @@ export async function publicPharmacyTenant(
     address: location.address,
     phone: location.phone,
     timezone: location.timezone || 'America/New_York',
-    hours: normalizeWeeklyHours(location.hours),
+    hours: publicWeeklyHours(location.hours, location.timezone),
     onlineOrderingEnabled: location.onlineOrderingEnabled === true,
     pickupEnabled: location.pickupEnabled === true,
     deliveryEnabled: location.deliveryEnabled === true,

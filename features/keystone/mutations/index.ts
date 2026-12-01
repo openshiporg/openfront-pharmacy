@@ -489,6 +489,7 @@ export function extendGraphqlSchema(baseSchema: GraphQLSchema) {
         totalAmount: Int!
         currencyCode: String!
         createdAt: String!
+        pickupAt: String
         locationName: String!
         lineItemCount: Int!
         hasPrescriptionLines: Boolean!

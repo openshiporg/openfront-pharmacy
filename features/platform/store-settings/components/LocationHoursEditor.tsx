@@ -32,6 +32,7 @@ export function LocationHoursEditor({ location, canEdit = true }: { location: St
   const [timezone, setTimezone] = useState(location.timezone)
   const [hours, setHours] = useState<WeeklyHours>(location.hours || { store: DEFAULT_WEEK, pharmacy: DEFAULT_WEEK })
   const [counter, setCounter] = useState<Counter>('pharmacy')
+  const [closedDates, setClosedDates] = useState((location.hours?.closedDates ?? []).join(', '))
   const [error, setError] = useState('')
   const [savedAt, setSavedAt] = useState('')
   const [pending, startTransition] = useTransition()
@@ -44,7 +45,9 @@ export function LocationHoursEditor({ location, canEdit = true }: { location: St
     setError('')
     setSavedAt('')
     startTransition(async () => {
-      const result = await updateLocationHours(location.id, { timezone, hours })
+      // Dates the location is closed whatever the weekday says; the server checks each one is a real date.
+      const dates = closedDates.split(/[\s,;]+/).map((entry) => entry.trim()).filter(Boolean)
+      const result = await updateLocationHours(location.id, { timezone, hours: { store: hours.store, pharmacy: hours.pharmacy, ...(dates.length ? { closedDates: dates } : {}) } })
       if (!result.success) return setError(result.error)
       toast.success(`Hours saved for ${location.name}`)
       setSavedAt(new Date().toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }))
@@ -62,6 +65,7 @@ export function LocationHoursEditor({ location, canEdit = true }: { location: St
     <fieldset disabled={!canEdit} className="min-w-0 space-y-4">
     <div className="divide-y divide-dashed">{WEEKDAYS.map((day, index) => <DayRow key={day} day={day} value={hours[counter][index]} onChange={(next) => setDay(index, next)} />)}</div>
     <div className="flex flex-wrap items-end gap-3">
+      <label className="grid gap-1.5 text-sm font-medium">Closed dates<Input value={closedDates} onChange={(event) => setClosedDates(event.target.value)} maxLength={700} placeholder="e.g. 2026-12-25, 2027-01-01" className="h-9 w-64 max-w-full rounded-[5px]" /></label>
       <label className="grid gap-1.5 text-sm font-medium">Time zone<Input value={timezone} onChange={(event) => setTimezone(event.target.value)} maxLength={64} className="h-9 w-56 rounded-[5px]" /></label>
       {canEdit && <Button onClick={save} disabled={pending}>{pending ? 'Saving…' : 'Save hours'}</Button>}
       {savedAt && <p role="status" className="pb-2 text-sm text-muted-foreground">Saved {savedAt}</p>}

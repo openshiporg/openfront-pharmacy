@@ -47,7 +47,7 @@ export async function OrderQueuePage({ searchParams }: { searchParams?: Promise<
   const status = typeof params?.status === 'string' && params.status ? params.status : null
   const fulfillmentMethod = typeof params?.fulfillmentMethod === 'string' && params.fulfillmentMethod ? params.fulfillmentMethod : null
   const response = await platformRequest<{ pharmacyOrderQueue: PharmacyOrderWorklistProjection }>(
-    `query OrderWorklist($first: Int, $after: String, $status: String, $fulfillmentMethod: String) { pharmacyOrderQueue(first: $first, after: $after, status: $status, fulfillmentMethod: $fulfillmentMethod) { items { id orderNumber status fulfillmentMethod totalAmount currencyCode createdAt locationName lineItemCount hasPrescriptionLines fulfillmentId fulfillmentStatus paymentStatus } totalCount hasMore nextCursor } }`,
+    `query OrderWorklist($first: Int, $after: String, $status: String, $fulfillmentMethod: String) { pharmacyOrderQueue(first: $first, after: $after, status: $status, fulfillmentMethod: $fulfillmentMethod) { items { id orderNumber status fulfillmentMethod totalAmount currencyCode createdAt pickupAt locationName lineItemCount hasPrescriptionLines fulfillmentId fulfillmentStatus paymentStatus } totalCount hasMore nextCursor } }`,
     { first: 50, after, status, fulfillmentMethod },
   )
   const worklist = response.success ? response.data.pharmacyOrderQueue : null
@@ -62,15 +62,20 @@ export async function OrderQueuePage({ searchParams }: { searchParams?: Promise<
     ].filter(Boolean)
     const statePriority: WorkflowPriority = closed ? 'routine' : order.paymentStatus === 'payment_failed' || order.status === 'exception' ? 'critical' : order.paymentStatus === 'refund_pending' || order.hasPrescriptionLines ? 'attention' : 'routine'
     const priority = strongestPriority(statePriority, exceptions.length ? 'attention' : 'routine')
-    const decision = orderDecision(order.fulfillmentStatus, order.paymentStatus, order.status)
+    // Order ahead: an order for a later pickup waits as "Scheduled" until an hour before its time
+    // (worked out when the queue is read), so it does not sit in front of orders to prepare now.
+    const scheduledLater = !closed && order.fulfillmentStatus === 'pending' && Boolean(order.pickupAt) && new Date(order.pickupAt as string).getTime() - Date.now() > 60 * 60_000
+    const decision = scheduledLater
+      ? { label: 'Scheduled', hint: `The customer picks this up ${formatDateTime(order.pickupAt, timeZone)}. Start preparing closer to that time.` }
+      : orderDecision(order.fulfillmentStatus, order.paymentStatus, order.status)
     return {
       id: order.id,
       href: `/dashboard/platform/orders/${order.id}`,
       title: order.orderNumber,
-      subtitle: `${plural(order.lineItemCount, 'line item')} · ${order.fulfillmentMethod.replaceAll('_', ' ')}`,
+      subtitle: `${plural(order.lineItemCount, 'line item')} · ${order.fulfillmentMethod.replaceAll('_', ' ')}${order.pickupAt && !closed ? ` ${formatDateTime(order.pickupAt, timeZone)}` : ''}`,
       state: stateLabel(order.status),
       priority,
-      priorityLabel: closed ? 'Closed' : priority === 'critical' ? 'Exception first' : priority === 'attention' ? 'Needs attention' : 'Routine pickup',
+      priorityLabel: closed ? 'Closed' : priority === 'critical' ? 'Exception first' : priority === 'attention' ? 'Needs attention' : scheduledLater ? 'Scheduled pickup' : 'Routine pickup',
       ageLabel: closed ? `Placed ${formatDateTime(order.createdAt, timeZone)}` : reportedAge(order.createdAt),
       sortValue: new Date(order.createdAt).getTime(),
       location: order.locationName,

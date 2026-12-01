@@ -11,6 +11,8 @@ import { CHECKOUT_PRIVACY_STATEMENT } from '../lib/constants'
 import { completeCardCheckout, startCheckout, type PlaceOrderInput } from '../lib/data/checkout'
 import { Notice, Pill, Track, buttonClass } from './rx-ui'
 import { StripeCardStep } from './StripeCardStep'
+import { PickupTimeStep } from './PickupTimeStep'
+import type { PickupTimes } from '@/features/pharmacy/pickup-slots'
 
 const inputClass = 'h-11 rounded-2xl bg-card'
 // Holds the order details while Stripe confirms a card, so a bank redirect can finish the order on return.
@@ -29,7 +31,7 @@ function orderStatusHref(order: { orderId: string; guestOrderToken?: string | nu
   return `/order-status?${new URLSearchParams({ orderId: order.orderId, ...(order.guestOrderToken ? { token: order.guestOrderToken } : {}), placed: '1' })}`
 }
 
-export function CheckoutForm({ providers, pickupEnabled, deliveryEnabled, defaultEmail, defaultName, stripeKey, totalLabel, pickupHours }: { providers: PharmacyPaymentProviderOption[]; pickupEnabled: boolean; deliveryEnabled: boolean; defaultEmail?: string | null; defaultName?: string | null; stripeKey?: string | null; totalLabel: string; pickupHours?: ReactNode }) {
+export function CheckoutForm({ providers, pickupEnabled, deliveryEnabled, defaultEmail, defaultName, stripeKey, totalLabel, pickupHours, pickupTimes }: { providers: PharmacyPaymentProviderOption[]; pickupEnabled: boolean; deliveryEnabled: boolean; defaultEmail?: string | null; defaultName?: string | null; stripeKey?: string | null; totalLabel: string; pickupHours?: ReactNode; pickupTimes?: PickupTimes | null }) {
   const router = useRouter()
   const methods = [pickupEnabled && { value: 'pickup' as const, label: 'Pickup' }, deliveryEnabled && { value: 'delivery' as const, label: 'Delivery' }].filter((method): method is { value: 'pickup' | 'delivery'; label: string } => Boolean(method))
   const [fulfillmentMethod, setFulfillmentMethod] = useState(methods[0]?.value ?? 'pickup')
@@ -65,6 +67,7 @@ export function CheckoutForm({ providers, pickupEnabled, deliveryEnabled, defaul
       email: String(data.get('email') || ''),
       phone: String(data.get('phone') || ''),
       fulfillmentMethod,
+      pickupAt: fulfillmentMethod === 'pickup' ? String(data.get('pickupAt') || '') || null : null,
       shippingAddress: fulfillmentMethod === 'delivery' ? { line1: String(data.get('line1') || ''), line2: String(data.get('line2') || ''), city: String(data.get('city') || ''), region: String(data.get('region') || ''), postalCode: String(data.get('postalCode') || '') } : null,
       consentAccepted: data.get('consent') === 'on',
     }
@@ -77,7 +80,11 @@ export function CheckoutForm({ providers, pickupEnabled, deliveryEnabled, defaul
     setError('')
     startTransition(async () => {
       const result = await startCheckout(input)
-      if (!result.success) return setError(result.error)
+      if (!result.success) {
+        // A pickup time that has passed: load the times offered now.
+        if (/pickup time/i.test(result.error)) router.refresh()
+        return setError(result.error)
+      }
       if (result.data.kind === 'placed') return router.push(orderStatusHref(result.data.order))
       if (!stripeKey) return setError('Card payment is not set up at this pharmacy. Choose another payment option.')
       setCard({ paymentSessionId: result.data.paymentSessionId, clientSecret: result.data.clientSecret })
@@ -113,6 +120,7 @@ export function CheckoutForm({ providers, pickupEnabled, deliveryEnabled, defaul
           {methods.map((method) => <Pill key={method.value} active={fulfillmentMethod === method.value} onClick={() => setFulfillmentMethod(method.value)} className="min-w-28">{method.label}</Pill>)}
         </Track>
         {fulfillmentMethod === 'pickup' && pickupHours}
+        {fulfillmentMethod === 'pickup' && pickupTimes && <PickupTimeStep times={pickupTimes} />}
         {fulfillmentMethod === 'delivery' && <div className="grid gap-4 sm:grid-cols-6">
           <div className="grid gap-2 sm:col-span-6"><Label htmlFor="line1">Address</Label><Input id="line1" name="line1" autoComplete="address-line1" required className={inputClass} /></div>
           <div className="grid gap-2 sm:col-span-6"><Label htmlFor="line2">Apartment, suite (optional)</Label><Input id="line2" name="line2" autoComplete="address-line2" className={inputClass} /></div>

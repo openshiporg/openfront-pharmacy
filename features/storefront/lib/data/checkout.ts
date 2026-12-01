@@ -9,6 +9,8 @@ import { storefrontRequest, type StorefrontResult } from '../storefront-client'
 import { sendOrderConfirmationEmail } from '@/features/keystone/lib/mail'
 import { getStoredCart, removeStoredCart } from './cookies'
 import { getStorefront } from './store'
+import { retrieveCart } from './cart'
+import { checkPickupTime } from '@/features/pharmacy/pickup-slots'
 
 export async function getPaymentProviders(locationId: string): Promise<PharmacyPaymentProviderOption[]> {
   const response = await storefrontRequest<{ activePharmacyPaymentProviders: PharmacyPaymentProviderOption[] }>(
@@ -24,6 +26,8 @@ export type PlaceOrderInput = {
   email: string
   phone: string
   fulfillmentMethod: 'pickup' | 'delivery'
+  /** The pickup time chosen at checkout (ISO); empty means as soon as possible. */
+  pickupAt?: string | null
   shippingAddress?: { line1: string; line2?: string; city: string; region?: string; postalCode: string } | null
   consentAccepted: boolean
 }
@@ -58,6 +62,7 @@ async function submit(input: PlaceOrderInput, paymentSessionId: string): Promise
         phone: input.phone.trim(),
         customerName: input.name.trim(),
         fulfillmentMethod: input.fulfillmentMethod,
+        ...(input.fulfillmentMethod === 'pickup' && input.pickupAt ? { pickupAt: input.pickupAt } : {}),
         shippingAddress: input.fulfillmentMethod === 'delivery' ? input.shippingAddress ?? null : null,
         privacyConsentAccepted: true,
         ...CHECKOUT_POLICY,
@@ -93,6 +98,17 @@ export async function startCheckout(input: PlaceOrderInput): Promise<StorefrontR
   if (!stored) return { success: false, error: 'Your cart has expired. Add your items again.' }
   const invalid = validate(input)
   if (invalid) return { success: false, error: invalid }
+  // Order ahead: check the pickup time against the counter's hours before any payment starts, so a time that
+  // has passed stops here. Empty while the counter is closed becomes the first open time.
+  if (input.fulfillmentMethod === 'pickup') {
+    const [cart, storefront] = await Promise.all([retrieveCart(), getStorefront()])
+    const location = storefront?.locations.find((entry) => entry.id === cart?.location.id)
+    if (location?.hours) {
+      const checked = checkPickupTime(location.hours.pharmacy, location.timezone, [], input.pickupAt || null)
+      if (!checked.ok) return { success: false, error: checked.message }
+      input = { ...input, pickupAt: checked.pickupAt?.toISOString() ?? null }
+    }
+  }
 
   const session = await storefrontRequest<{ initiatePharmacyPaymentSession: PharmacyPaymentSessionResult }>(
     'mutation StorefrontPayment($cartId: ID!, $guestToken: String, $providerCode: String!, $checkout: JSON) { initiatePharmacyPaymentSession(cartId: $cartId, guestToken: $guestToken, providerCode: $providerCode, checkout: $checkout) { id status clientSecret } }',
@@ -104,6 +120,7 @@ export async function startCheckout(input: PlaceOrderInput): Promise<StorefrontR
         phone: input.phone.trim(),
         customerName: input.name.trim(),
         fulfillmentMethod: input.fulfillmentMethod,
+        ...(input.fulfillmentMethod === 'pickup' && input.pickupAt ? { pickupAt: input.pickupAt } : {}),
         shippingAddress: input.fulfillmentMethod === 'delivery' ? input.shippingAddress ?? null : null,
         privacyConsentAccepted: true,
         ...CHECKOUT_POLICY,

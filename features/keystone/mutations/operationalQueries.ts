@@ -884,7 +884,7 @@ export async function pharmacyOrderQueue(
       where: stableCursorWhere(baseWhere, cursor),
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       take: pageSize + 1,
-      query: 'id orderNumber status fulfillmentMethod totalAmount currencyCode createdAt location { name } lineItemsCount lineItems(where: { prescriptionRequirementSnapshot: { not: { equals: "none" } } }, take: 1) { id } fulfillment { id status } payments(take: 1) { status }',
+      query: 'id orderNumber status fulfillmentMethod totalAmount currencyCode createdAt pickupAt location { name } lineItemsCount lineItems(where: { prescriptionRequirementSnapshot: { not: { equals: "none" } } }, take: 1) { id } fulfillment { id status } payments(take: 1) { status }',
     }),
   ])
   const hasMore = records.length > pageSize
@@ -897,6 +897,7 @@ export async function pharmacyOrderQueue(
     totalAmount: record.totalAmount,
     currencyCode: record.currencyCode,
     createdAt: record.createdAt,
+    pickupAt: record.pickupAt || null,
     locationName: record.location?.name || 'Unassigned',
     lineItemCount: record.lineItemsCount || 0,
     hasPrescriptionLines: (record.lineItems || []).length > 0,

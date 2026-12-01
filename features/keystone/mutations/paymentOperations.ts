@@ -69,6 +69,8 @@ function checkoutDetails(value: unknown) {
     customerName: text('customerName', 120),
     fulfillmentMethod,
     shippingAddress: fulfillmentMethod === 'delivery' ? address : null,
+    // The pickup time chosen at checkout, so an order finished by the card sweep keeps it.
+    ...(fulfillmentMethod === 'pickup' && typeof raw.pickupAt === 'string' && !Number.isNaN(new Date(raw.pickupAt).getTime()) ? { pickupAt: new Date(raw.pickupAt).toISOString() } : {}),
     privacyConsentAccepted: true,
     policyVersion: text('policyVersion', 40),
     statementKey: text('statementKey', 120),

@@ -1,9 +1,12 @@
 // Weekly opening hours for a pharmacy location. Stored on PharmacyLocation.hours as
 // { store: Day[7], pharmacy: Day[7] }, Sunday first. A Day is { open, close } in 24-hour "HH:MM"
-// local to the location's time zone, or null when closed that day.
+// local to the location's time zone, or null when closed that day. closedDates (optional) lists
+// calendar dates "YYYY-MM-DD" the location is closed whatever the weekday says (holidays).
+
+import { parseClosedDates } from './pickup-slots'
 
 export type DayHours = { open: string; close: string } | null
-export type WeeklyHours = { store: DayHours[]; pharmacy: DayHours[] }
+export type WeeklyHours = { store: DayHours[]; pharmacy: DayHours[]; closedDates?: string[] }
 
 export const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'] as const
 
@@ -28,12 +31,16 @@ export function normalizeWeeklyHours(value: unknown): WeeklyHours | null {
   if (!value || typeof value !== 'object') return null
   const store = normalizeWeek((value as Record<string, unknown>).store)
   const pharmacy = normalizeWeek((value as Record<string, unknown>).pharmacy)
-  return store && pharmacy ? { store, pharmacy } : null
+  if (!store || !pharmacy) return null
+  const closedDates = parseClosedDates((value as Record<string, unknown>).closedDates)
+  if (closedDates === null) return null
+  return closedDates.length ? { store, pharmacy, closedDates } : { store, pharmacy }
 }
 
 /** Why a submitted hours value is invalid, or null when it is valid (or empty). */
 export function weeklyHoursError(value: unknown) {
   if (value === null || value === undefined) return null
+  if (value && typeof value === 'object' && parseClosedDates((value as Record<string, unknown>).closedDates) === null) return 'Closed dates must be dates like 2026-12-25, separated by commas (60 at most).'
   return normalizeWeeklyHours(value) ? null : 'Hours need an opening and a later closing time (HH:MM) for each open day.'
 }
 

@@ -145,8 +145,9 @@ function getBaseUrlForEmails() {
   console.warn("SMTP_STORE_LINK not set. Please add SMTP_STORE_LINK to your environment variables for email links to work properly.");
   return "";
 }
-function passwordResetEmail({ url }) {
+function passwordResetEmail({ url, storeName }) {
   return emailLayout({
+    storeName,
     preheader: "Use this link to choose a new password.",
     title: "Reset your password",
     body: `${emailParagraph("We received a request to reset the password for your account. Use the button below to choose a new one.")}
@@ -180,7 +181,9 @@ async function sendPasswordResetToken({ itemId, identity, token, context }) {
   const user = await context.sudo().query.User.findOne({ where: { id: String(itemId) }, query: "id role { canAccessDashboard }" });
   const origin = requestOrigin(context.req);
   const url = user?.role?.canAccessDashboard ? `${origin}/dashboard/reset?token=${encodeURIComponent(token)}` : `${origin}/account/reset?${new URLSearchParams({ token, email: identity })}`;
-  await sendPasswordResetEmail(token, identity, void 0, url);
+  const organization = await context.sudo().query.Organization.findMany({ take: 2, query: "operatorDisplayName" });
+  const storeName = organization.length === 1 ? organization[0].operatorDisplayName || void 0 : void 0;
+  await sendPasswordResetEmail(token, identity, void 0, url, storeName);
 }
 async function sendOrderConfirmationEmail({ to, orderNumber: orderNumber2, storeName, url }) {
   if (!await isEmailConfigured()) return false;
@@ -201,13 +204,14 @@ ${emailButton("Track order", url)}`
   }
   return true;
 }
-async function sendPasswordResetEmail(resetToken, to, baseUrl, url) {
+async function sendPasswordResetEmail(resetToken, to, baseUrl, url, storeName) {
   const frontendUrl = baseUrl || getBaseUrlForEmails();
   const info = await transport.sendMail({
     to,
     from: process.env.SMTP_FROM,
-    subject: "Your password reset token!",
+    subject: `${storeName || storeNameFromEnv()}: reset your password`,
     html: passwordResetEmail({
+      storeName,
       url: url || `${frontendUrl}/dashboard/reset?token=${resetToken}`
     })
   });
@@ -998,6 +1002,8 @@ var prescriptionReadCapabilities = [
   permissions.canReviewPrescriptions,
   permissions.canDispenseMedications
 ];
+var canReadPrivatePatientRecords = ({ session }) => hasPrivatePatientReadAuthority(session, patientReadCapabilities);
+var canReadPrivatePrescriptionRecords = ({ session }) => hasPrivatePatientReadAuthority(session, prescriptionReadCapabilities);
 var prescriptionLocationMembershipBranch = (userId) => ({
   prescription: { location: locationMembershipBranch(userId).location }
 });
@@ -1522,7 +1528,8 @@ var REVIEW_ONLY = { createView: { fieldMode: "hidden" }, itemView: { fieldMode: 
 var DrugReference = (0, import_core7.list)({
   access: {
     operation: {
-      query: () => true,
+      // Staff reference data: not readable by signed-out visitors or customers.
+      query: permissions.canAccessDashboard,
       create: permissions.canManageCatalog,
       update: permissions.canManageCatalog,
       delete: import_access11.denyAll
@@ -2291,7 +2298,8 @@ var Order = (0, import_core17.list)({
     filter: { query: rules.canReadOrders, update: rules.canReadOrders }
   },
   graphql: { omit: { create: true, update: true, delete: true } },
-  ui: { hideCreate: true, hideDelete: true, listView: { initialColumns: ["orderNumber", "status", "fulfillmentMethod", "location", "totalAmount"] } },
+  // Staff without order permission have no order queue on the platform; the model page follows it.
+  ui: { isHidden: (args) => !permissions.canManageOrders(args), hideCreate: true, hideDelete: true, listView: { initialColumns: ["orderNumber", "status", "fulfillmentMethod", "location", "totalAmount"] } },
   hooks: orderHooks,
   fields: {
     orderNumber: (0, import_fields18.text)({ validation: { isRequired: true }, isIndexed: "unique" }),
@@ -2366,7 +2374,7 @@ var OrderLineItem = (0, import_core18.list)({
     filter: { query: rules.canReadOrderLineItems }
   },
   graphql: { omit: { create: true, update: true, delete: true } },
-  ui: { hideCreate: true, hideDelete: true },
+  ui: { isHidden: (args) => !permissions.canManageOrders(args), hideCreate: true, hideDelete: true },
   hooks: orderLineItemHooks,
   fields: {
     title: (0, import_fields19.text)({ validation: { isRequired: true }, access: { update: denyMutation5 } }),
@@ -2873,6 +2881,35 @@ var Organization = (0, import_core19.list)({
 var import_core20 = require("@keystone-6/core");
 var import_access32 = require("@keystone-6/core/access");
 var import_fields21 = require("@keystone-6/core/fields");
+
+// features/keystone/models/operatorDefaults.ts
+var notOnCreate = { createView: { fieldMode: "hidden" } };
+async function operatorOrganizationId(context) {
+  const userId = context.session?.itemId;
+  if (!userId) return null;
+  const memberships = await context.sudo().query.OrganizationMembership.findMany({
+    where: { user: { id: { equals: userId } }, status: { equals: "active" } },
+    take: 10,
+    query: "organization { id }"
+  });
+  const ids = [...new Set(memberships.map((m) => m.organization?.id).filter(Boolean))];
+  return ids.length === 1 ? ids[0] : null;
+}
+async function withOperatorScope(resolvedData, context, opts = {}) {
+  let next = resolvedData;
+  let organizationId = resolvedData.organization?.connect?.id;
+  if (!organizationId) {
+    organizationId = await operatorOrganizationId(context);
+    if (organizationId) next = { ...next, organization: { connect: { id: organizationId } } };
+  }
+  if (opts.location && organizationId && !resolvedData.location?.connect?.id) {
+    const locations = await context.sudo().query.PharmacyLocation.findMany({ where: { organization: { id: { equals: organizationId } } }, take: 2, query: "id" });
+    if (locations.length === 1) next = { ...next, location: { connect: { id: locations[0].id } } };
+  }
+  return next;
+}
+
+// features/keystone/models/OrganizationMembership.ts
 async function hasOrganizationWideMembership(context, organizationId, membershipRole) {
   const userId = context.session?.itemId;
   if (!userId || !organizationId) return false;
@@ -2905,8 +2942,9 @@ var OrganizationMembership = (0, import_core20.list)({
     }
   },
   hooks: {
-    resolveInput: ({ operation, resolvedData }) => {
-      if (operation !== "create") return resolvedData;
+    resolveInput: async ({ operation, resolvedData: input, context }) => {
+      if (operation !== "create") return input;
+      const resolvedData = await withOperatorScope(input, context);
       const userId = resolvedData.user?.connect?.id;
       const organizationId = resolvedData.organization?.connect?.id;
       const locationId = resolvedData.location?.connect?.id || "*";
@@ -2942,10 +2980,11 @@ var OrganizationMembership = (0, import_core20.list)({
   },
   ui: { listView: { initialColumns: ["user", "organization", "location", "membershipRole", "status"] } },
   fields: {
-    membershipKey: (0, import_fields21.text)({ isIndexed: "unique", access: { create: import_access32.denyAll, update: import_access32.denyAll } }),
-    user: (0, import_fields21.relationship)({ ref: "User.memberships", db: requiredRelationshipDb }),
-    organization: (0, import_fields21.relationship)({ ref: "Organization.memberships", db: requiredRelationshipDb }),
-    location: (0, import_fields21.relationship)({ ref: "PharmacyLocation.memberships" }),
+    membershipKey: (0, import_fields21.text)({ isIndexed: "unique", access: { create: import_access32.denyAll, update: import_access32.denyAll }, ui: notOnCreate }),
+    // Staff are picked from existing people; inviting a new person happens under Users.
+    user: (0, import_fields21.relationship)({ ref: "User.memberships", db: requiredRelationshipDb, ui: { hideCreate: true } }),
+    organization: (0, import_fields21.relationship)({ ref: "Organization.memberships", db: requiredRelationshipDb, ui: notOnCreate }),
+    location: (0, import_fields21.relationship)({ ref: "PharmacyLocation.memberships", ui: { hideCreate: true, description: "Leave empty for access to every location." } }),
     membershipRole: (0, import_fields21.select)({
       access: { update: notOwnMembership },
       type: "string",
@@ -2974,7 +3013,7 @@ var OrganizationMembership = (0, import_core20.list)({
     externalCredentialValidated: (0, import_fields21.checkbox)({
       defaultValue: false,
       access: { create: import_access32.denyAll, update: import_access32.denyAll },
-      ui: { description: "Organization-recorded review evidence only; the software does not validate licensure." }
+      ui: { ...notOnCreate, description: "Organization-recorded review evidence only; the software does not validate licensure." }
     }),
     credentialVerificationMethod: (0, import_fields21.select)({
       type: "string",
@@ -2984,15 +3023,16 @@ var OrganizationMembership = (0, import_core20.list)({
         { label: "Contracted external provider", value: "external_provider" }
       ],
       defaultValue: "not_recorded",
-      access: { create: import_access32.denyAll, update: import_access32.denyAll }
+      access: { create: import_access32.denyAll, update: import_access32.denyAll },
+      ui: notOnCreate
     }),
-    credentialType: (0, import_fields21.text)({ access: { create: import_access32.denyAll, update: import_access32.denyAll } }),
-    credentialJurisdiction: (0, import_fields21.text)({ access: { create: import_access32.denyAll, update: import_access32.denyAll } }),
-    credentialIdentifier: (0, import_fields21.text)({ access: { create: import_access32.denyAll, update: import_access32.denyAll } }),
-    credentialValidationReference: (0, import_fields21.text)({ access: { create: import_access32.denyAll, update: import_access32.denyAll } }),
-    credentialValidatedAt: (0, import_fields21.timestamp)({ access: { create: import_access32.denyAll, update: import_access32.denyAll } }),
-    credentialExpiresAt: (0, import_fields21.timestamp)({ access: { create: import_access32.denyAll, update: import_access32.denyAll } }),
-    credentialVerifiedBy: (0, import_fields21.relationship)({ ref: "User", access: { create: import_access32.denyAll, update: import_access32.denyAll } }),
+    credentialType: (0, import_fields21.text)({ access: { create: import_access32.denyAll, update: import_access32.denyAll }, ui: notOnCreate }),
+    credentialJurisdiction: (0, import_fields21.text)({ access: { create: import_access32.denyAll, update: import_access32.denyAll }, ui: notOnCreate }),
+    credentialIdentifier: (0, import_fields21.text)({ access: { create: import_access32.denyAll, update: import_access32.denyAll }, ui: notOnCreate }),
+    credentialValidationReference: (0, import_fields21.text)({ access: { create: import_access32.denyAll, update: import_access32.denyAll }, ui: notOnCreate }),
+    credentialValidatedAt: (0, import_fields21.timestamp)({ access: { create: import_access32.denyAll, update: import_access32.denyAll }, ui: notOnCreate }),
+    credentialExpiresAt: (0, import_fields21.timestamp)({ access: { create: import_access32.denyAll, update: import_access32.denyAll }, ui: notOnCreate }),
+    credentialVerifiedBy: (0, import_fields21.relationship)({ ref: "User", access: { create: import_access32.denyAll, update: import_access32.denyAll }, ui: notOnCreate }),
     ...trackingFields
   }
 });
@@ -3138,6 +3178,13 @@ var PatientProfile = (0, import_core23.list)({
         { label: "None", value: "none" }
       ],
       defaultValue: "none"
+    }),
+    // Archive: set only by the owner/pharmacist archive workflow; never deleted. Archived patients leave the
+    // patient list and the prescription patient picker. Prescriptions, fills, payments and audit stay as they are.
+    archived: (0, import_fields24.checkbox)({
+      defaultValue: false,
+      access: { ...privateRead, create: import_access38.denyAll, update: import_access38.denyAll },
+      ui: { description: "Archived patients are hidden from the patient list and pickers. Their prescriptions, fills and payments are kept.", createView: { fieldMode: "hidden" }, itemView: { fieldMode: "read" } }
     }),
     notes: (0, import_fields24.text)({ access: privateRead, ui: { displayMode: "textarea", description: "Minimum necessary operational note; do not use as a full medical record." } }),
     user: (0, import_fields24.relationship)({ ref: "User.patientProfile" }),
@@ -3377,6 +3424,95 @@ var import_core28 = require("@keystone-6/core");
 var import_access47 = require("@keystone-6/core/access");
 var import_fields29 = require("@keystone-6/core/fields");
 
+// features/pharmacy/pickup-slots.ts
+var PICKUP_SLOT_MINUTES = 15;
+var PICKUP_LEAD_MINUTES = 30;
+var PICKUP_DAYS = 7;
+var DATE = /^\d{4}-\d{2}-\d{2}$/;
+function parseClosedDates(value) {
+  if (value === null || value === void 0) return [];
+  const entries = Array.isArray(value) ? value.map(String) : String(value).split(/[\s,;]+/);
+  const dates = /* @__PURE__ */ new Set();
+  for (const raw of entries) {
+    const entry = raw.trim();
+    if (!entry) continue;
+    if (!DATE.test(entry)) return null;
+    const [year, month, day] = entry.split("-").map(Number);
+    const check = new Date(Date.UTC(year, month - 1, day));
+    if (check.getUTCFullYear() !== year || check.getUTCMonth() !== month - 1 || check.getUTCDate() !== day) return null;
+    dates.add(entry);
+  }
+  return dates.size > 60 ? null : [...dates].sort();
+}
+function safeZone(timeZone) {
+  try {
+    if (timeZone) {
+      new Intl.DateTimeFormat("en-US", { timeZone }).format(/* @__PURE__ */ new Date());
+      return timeZone;
+    }
+  } catch {
+  }
+  return "America/New_York";
+}
+var WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+function clockReader(timeZone) {
+  const formatter = new Intl.DateTimeFormat("en-US", { timeZone, weekday: "short", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+  return (at) => {
+    const parts = Object.fromEntries(formatter.formatToParts(at).map((part) => [part.type, part.value]));
+    return { date: `${parts.year}-${parts.month}-${parts.day}`, day: Math.max(0, WEEKDAYS.indexOf(parts.weekday)), time: `${parts.hour}:${parts.minute}` };
+  };
+}
+function openAt(week, closed, clock) {
+  if (closed.has(clock.date)) return false;
+  const hours = week[clock.day];
+  return Boolean(hours && clock.time >= hours.open && clock.time < hours.close);
+}
+function pickupOpenNow(week, timeZone, closedDates = [], now = /* @__PURE__ */ new Date()) {
+  return openAt(week, new Set(closedDates), clockReader(safeZone(timeZone))(now));
+}
+function pickupSlots(week, timeZone, closedDates = [], now = /* @__PURE__ */ new Date()) {
+  if (!week.some(Boolean)) return [];
+  const read = clockReader(safeZone(timeZone));
+  const closed = new Set(closedDates);
+  const step = PICKUP_SLOT_MINUTES * 6e4;
+  const lead = PICKUP_LEAD_MINUTES * 6e4;
+  const days = /* @__PURE__ */ new Set();
+  const slots = [];
+  for (let at = Math.ceil((now.getTime() + lead) / step) * step; at - now.getTime() <= (PICKUP_DAYS + 1) * 864e5; at += step) {
+    const clock = read(new Date(at));
+    days.add(clock.date);
+    if (days.size > PICKUP_DAYS) break;
+    if (!openAt(week, closed, clock) || !openAt(week, closed, read(new Date(at - lead)))) continue;
+    slots.push(new Date(at));
+  }
+  return slots;
+}
+var GRACE_MINUTES = 10;
+function checkPickupTime(week, timeZone, closedDates, value, now = /* @__PURE__ */ new Date()) {
+  if (value == null || value === "") {
+    if (pickupOpenNow(week, timeZone, closedDates, now)) return { ok: true, pickupAt: null };
+    return { ok: true, pickupAt: pickupSlots(week, timeZone, closedDates, now)[0] ?? null };
+  }
+  const at = new Date(String(value));
+  if (typeof value !== "string" || Number.isNaN(at.getTime())) return { ok: false, message: "Choose a valid pickup time." };
+  const earlier = new Date(now.getTime() - GRACE_MINUTES * 6e4);
+  if (at.getTime() <= now.getTime() || !pickupSlots(week, timeZone, closedDates, earlier).some((slot) => slot.getTime() === at.getTime())) {
+    return { ok: false, message: "That pickup time is no longer available. Choose another time." };
+  }
+  return { ok: true, pickupAt: at };
+}
+function weekWithClosedDates(week, timeZone, closedDates = [], now = /* @__PURE__ */ new Date()) {
+  if (!closedDates.length) return week;
+  const read = clockReader(safeZone(timeZone));
+  const closed = new Set(closedDates);
+  const result = [...week];
+  for (let offset = 0; offset < PICKUP_DAYS; offset += 1) {
+    const clock = read(new Date(now.getTime() + offset * 864e5));
+    if (closed.has(clock.date)) result[clock.day] = null;
+  }
+  return result;
+}
+
 // features/pharmacy/hours.ts
 var TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
 function normalizeDay(value) {
@@ -3395,10 +3531,14 @@ function normalizeWeeklyHours(value) {
   if (!value || typeof value !== "object") return null;
   const store = normalizeWeek(value.store);
   const pharmacy = normalizeWeek(value.pharmacy);
-  return store && pharmacy ? { store, pharmacy } : null;
+  if (!store || !pharmacy) return null;
+  const closedDates = parseClosedDates(value.closedDates);
+  if (closedDates === null) return null;
+  return closedDates.length ? { store, pharmacy, closedDates } : { store, pharmacy };
 }
 function weeklyHoursError(value) {
   if (value === null || value === void 0) return null;
+  if (value && typeof value === "object" && parseClosedDates(value.closedDates) === null) return "Closed dates must be dates like 2026-12-25, separated by commas (60 at most).";
   return normalizeWeeklyHours(value) ? null : "Hours need an opening and a later closing time (HH:MM) for each open day.";
 }
 var DEFAULT_WEEK = [null, ...Array.from({ length: 5 }, () => ({ open: "09:00", close: "19:00" })), { open: "09:00", close: "17:00" }];
@@ -3488,6 +3628,7 @@ var Prescriber = (0, import_core29.list)({
     filter: { query: rules.canReadPrescribers, update: rules.canReadOrganizationRecords }
   },
   hooks: {
+    resolveInput: async ({ operation, resolvedData, context }) => operation === "create" ? withOperatorScope(resolvedData, context) : resolvedData,
     validateInput: async ({ operation, resolvedData, context, addValidationError }) => {
       if (operation === "create" && !resolvedData.organization?.connect?.id) addValidationError("Prescriber requires an organization relationship");
       if (operation === "create" && resolvedData.organization?.connect?.id) {
@@ -3507,10 +3648,10 @@ var Prescriber = (0, import_core29.list)({
   ui: { hideDelete: true, listView: { initialColumns: ["name", "npi", "verificationStatus", "credentialExpiresAt", "organization"] } },
   fields: {
     name: (0, import_fields30.text)({ validation: { isRequired: true } }),
-    npi: (0, import_fields30.text)({ isIndexed: true }),
+    npi: (0, import_fields30.text)({ isIndexed: true, label: "NPI" }),
     phone: (0, import_fields30.text)(),
     fax: (0, import_fields30.text)(),
-    externalIdentifier: (0, import_fields30.text)(),
+    externalIdentifier: (0, import_fields30.text)({ ui: notOnCreate }),
     verificationStatus: (0, import_fields30.select)({
       type: "string",
       options: [
@@ -3519,9 +3660,10 @@ var Prescriber = (0, import_core29.list)({
         { label: "Verification evidence recorded", value: "validated" },
         { label: "Rejected", value: "rejected" }
       ],
-      defaultValue: "unverified"
+      defaultValue: "unverified",
+      ui: notOnCreate
     }),
-    externalValidationComplete: (0, import_fields30.checkbox)({ defaultValue: false, access: { update: import_access49.denyAll }, ui: { description: "Recorded evidence flag; not a software licensure claim." } }),
+    externalValidationComplete: (0, import_fields30.checkbox)({ defaultValue: false, access: { update: import_access49.denyAll }, ui: { ...notOnCreate, description: "Recorded evidence flag; not a software licensure claim." } }),
     verificationMethod: (0, import_fields30.select)({
       type: "string",
       options: [
@@ -3530,18 +3672,20 @@ var Prescriber = (0, import_core29.list)({
         { label: "Contracted external provider", value: "external_provider" }
       ],
       defaultValue: "not_recorded",
-      access: { update: import_access49.denyAll }
+      access: { update: import_access49.denyAll },
+      ui: notOnCreate
     }),
-    credentialType: (0, import_fields30.text)({ access: { update: import_access49.denyAll } }),
-    credentialJurisdiction: (0, import_fields30.text)({ access: { update: import_access49.denyAll } }),
-    credentialIdentifier: (0, import_fields30.text)({ access: { update: import_access49.denyAll } }),
-    credentialExpiresAt: (0, import_fields30.timestamp)({ access: { update: import_access49.denyAll } }),
-    validationReference: (0, import_fields30.text)({ access: { update: import_access49.denyAll } }),
-    validatedAt: (0, import_fields30.timestamp)({ access: { update: import_access49.denyAll } }),
-    verifiedBy: (0, import_fields30.relationship)({ ref: "User", access: { update: import_access49.denyAll } }),
-    organization: (0, import_fields30.relationship)({ ref: "Organization", db: requiredRelationshipDb }),
-    integrationProvider: (0, import_fields30.relationship)({ ref: "IntegrationProvider.prescribers" }),
-    prescriptions: (0, import_fields30.relationship)({ ref: "Prescription.prescriber", many: true, access: immutableRelationship }),
+    // Credential evidence is recorded later through Credential review, not typed in when the prescriber is added.
+    credentialType: (0, import_fields30.text)({ access: { update: import_access49.denyAll }, ui: notOnCreate }),
+    credentialJurisdiction: (0, import_fields30.text)({ access: { update: import_access49.denyAll }, ui: notOnCreate }),
+    credentialIdentifier: (0, import_fields30.text)({ access: { update: import_access49.denyAll }, ui: notOnCreate }),
+    credentialExpiresAt: (0, import_fields30.timestamp)({ access: { update: import_access49.denyAll }, ui: notOnCreate }),
+    validationReference: (0, import_fields30.text)({ access: { update: import_access49.denyAll }, ui: notOnCreate }),
+    validatedAt: (0, import_fields30.timestamp)({ access: { update: import_access49.denyAll }, ui: notOnCreate }),
+    verifiedBy: (0, import_fields30.relationship)({ ref: "User", access: { update: import_access49.denyAll }, ui: notOnCreate }),
+    organization: (0, import_fields30.relationship)({ ref: "Organization", db: requiredRelationshipDb, ui: notOnCreate }),
+    integrationProvider: (0, import_fields30.relationship)({ ref: "IntegrationProvider.prescribers", ui: notOnCreate }),
+    prescriptions: (0, import_fields30.relationship)({ ref: "Prescription.prescriber", many: true, access: immutableRelationship, ui: notOnCreate }),
     ...trackingFields
   }
 });
@@ -3550,6 +3694,14 @@ var Prescriber = (0, import_core29.list)({
 var import_core30 = require("@keystone-6/core");
 var import_access51 = require("@keystone-6/core/access");
 var import_fields31 = require("@keystone-6/core/fields");
+
+// features/keystone/mutations/lib/errors.ts
+var import_graphql = require("graphql");
+var DomainError = class extends import_graphql.GraphQLError {
+  constructor(message = "Invalid request", code = "BAD_USER_INPUT") {
+    super(message, { extensions: { code } });
+  }
+};
 
 // features/keystone/workflows/pharmacy-state.ts
 var prescriptionTransitions = {
@@ -3574,10 +3726,10 @@ function isTerminalPrescriptionStatus(status) {
 function assertPrescriptionTransition(previousStatus, nextStatus) {
   if (previousStatus === nextStatus) return;
   if (isTerminalPrescriptionStatus(previousStatus)) {
-    throw new Error(`Prescription status ${previousStatus} is terminal`);
+    throw new DomainError(`Prescription status ${previousStatus} is terminal`);
   }
   if (!prescriptionTransitions[previousStatus]?.includes(nextStatus)) {
-    throw new Error(`Invalid prescription transition: ${previousStatus} -> ${nextStatus}`);
+    throw new DomainError(`Invalid prescription transition: ${previousStatus} -> ${nextStatus}`);
   }
 }
 var recallTransitions = {
@@ -3591,18 +3743,18 @@ var recallTransitions = {
 function assertRecallTransition(previousStatus, nextStatus) {
   if (previousStatus === nextStatus) return;
   if (!recallTransitions[previousStatus]?.includes(nextStatus)) {
-    throw new Error(`Invalid recall transition: ${previousStatus} -> ${nextStatus}`);
+    throw new DomainError(`Invalid recall transition: ${previousStatus} -> ${nextStatus}`);
   }
 }
 function assertAuthorizedHumanApproval(input) {
   if (!input.actorId?.trim()) {
-    throw new Error("An authenticated authorized human is required");
+    throw new DomainError("Sign in to do this.");
   }
   if (input.attested !== true) {
-    throw new Error("Explicit human attestation is required");
+    throw new DomainError("Tick the confirmation box first.");
   }
   if (!input.reason?.trim() || input.reason.trim().length < 8) {
-    throw new Error("A meaningful approval reason is required");
+    throw new DomainError("Enter a reason (at least 8 characters).");
   }
 }
 var PAYMENT_SESSION_TRANSITIONS = {
@@ -4004,7 +4156,8 @@ var Product = (0, import_core36.list)({
   hooks: {
     resolveInput: {
       // An empty handle is generated from the title, made unique with a numeric suffix.
-      create: async ({ resolvedData, context }) => {
+      create: async ({ resolvedData: input, context }) => {
+        const resolvedData = await withOperatorScope(input, context, { location: true });
         if (String(resolvedData.handle || "").trim() || !resolvedData.title) return resolvedData;
         const base = String(resolvedData.title).toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 80) || "product";
         let handle = base;
@@ -4067,7 +4220,7 @@ var Product = (0, import_core36.list)({
   fields: {
     title: (0, import_fields37.text)({ validation: { isRequired: true } }),
     handle: (0, import_fields37.text)({ isIndexed: "unique", label: "Handle (optional)" }),
-    sku: (0, import_fields37.text)({ validation: { isRequired: true }, isIndexed: "unique" }),
+    sku: (0, import_fields37.text)({ validation: { isRequired: true }, isIndexed: "unique", label: "SKU" }),
     description: (0, import_fields37.text)({ ui: { displayMode: "textarea" } }),
     status: (0, import_fields37.select)({
       type: "string",
@@ -4104,8 +4257,8 @@ var Product = (0, import_core36.list)({
       ],
       defaultValue: "none"
     }),
-    priceAmount: (0, import_fields37.integer)({ validation: { isRequired: true, min: 0 }, defaultValue: 0, label: "Price (cents)" }),
-    currencyCode: (0, import_fields37.text)({ defaultValue: "USD", validation: { isRequired: true } }),
+    priceAmount: (0, import_fields37.integer)({ validation: { isRequired: true, min: 0 }, defaultValue: 0, label: "Price in cents", ui: { description: "1299 is $12.99." } }),
+    currencyCode: (0, import_fields37.text)({ defaultValue: "USD", validation: { isRequired: true }, ui: notOnCreate }),
     taxable: (0, import_fields37.checkbox)({ defaultValue: true }),
     onlineAvailable: (0, import_fields37.checkbox)({ defaultValue: false }),
     posAvailable: (0, import_fields37.checkbox)({ defaultValue: true }),
@@ -4123,13 +4276,13 @@ var Product = (0, import_core36.list)({
       }),
       ui: { itemView: { fieldMode: "hidden" }, listView: { fieldMode: "hidden" } }
     }),
-    organization: (0, import_fields37.relationship)({ ref: "Organization.products", db: requiredRelationshipDb }),
-    location: (0, import_fields37.relationship)({ ref: "PharmacyLocation.products", db: requiredRelationshipDb }),
-    drugReference: (0, import_fields37.relationship)({ ref: "DrugReference.products" }),
-    inventoryLots: (0, import_fields37.relationship)({ ref: "InventoryLot.product", many: true, access: immutableRelationship }),
-    cartItems: (0, import_fields37.relationship)({ ref: "CartItem.product", many: true, access: immutableRelationship }),
-    orderLineItems: (0, import_fields37.relationship)({ ref: "OrderLineItem.product", many: true, access: immutableRelationship }),
-    prescriptionItems: (0, import_fields37.relationship)({ ref: "PrescriptionItem.product", many: true, access: immutableRelationship }),
+    organization: (0, import_fields37.relationship)({ ref: "Organization.products", db: requiredRelationshipDb, ui: notOnCreate }),
+    location: (0, import_fields37.relationship)({ ref: "PharmacyLocation.products", db: requiredRelationshipDb, ui: notOnCreate }),
+    drugReference: (0, import_fields37.relationship)({ ref: "DrugReference.products", label: "Drug reference (needed for prescription items)", ui: { hideCreate: true } }),
+    inventoryLots: (0, import_fields37.relationship)({ ref: "InventoryLot.product", many: true, access: immutableRelationship, ui: notOnCreate }),
+    cartItems: (0, import_fields37.relationship)({ ref: "CartItem.product", many: true, access: immutableRelationship, ui: notOnCreate }),
+    orderLineItems: (0, import_fields37.relationship)({ ref: "OrderLineItem.product", many: true, access: immutableRelationship, ui: notOnCreate }),
+    prescriptionItems: (0, import_fields37.relationship)({ ref: "PrescriptionItem.product", many: true, access: immutableRelationship, ui: notOnCreate }),
     ...trackingFields
   }
 });
@@ -4410,6 +4563,7 @@ var Supplier = (0, import_core42.list)({
     filter: { query: rules.canReadSuppliers, update: rules.canReadSuppliers }
   },
   hooks: {
+    resolveInput: async ({ operation, resolvedData, context }) => operation === "create" ? withOperatorScope(resolvedData, context) : resolvedData,
     validateInput: async ({ operation, resolvedData, context, addValidationError }) => {
       if (operation === "create" && !resolvedData.organization?.connect?.id) addValidationError("Supplier requires an organization relationship");
       if (operation === "create" && resolvedData.organization?.connect?.id) {
@@ -4433,9 +4587,9 @@ var Supplier = (0, import_core42.list)({
       ],
       defaultValue: "pending_validation"
     }),
-    organization: (0, import_fields45.relationship)({ ref: "Organization", db: requiredRelationshipDb }),
-    integrationProvider: (0, import_fields45.relationship)({ ref: "IntegrationProvider.suppliers" }),
-    inventoryLots: (0, import_fields45.relationship)({ ref: "InventoryLot.supplier", many: true, access: immutableRelationship }),
+    organization: (0, import_fields45.relationship)({ ref: "Organization", db: requiredRelationshipDb, ui: notOnCreate }),
+    integrationProvider: (0, import_fields45.relationship)({ ref: "IntegrationProvider.suppliers", ui: notOnCreate }),
+    inventoryLots: (0, import_fields45.relationship)({ ref: "InventoryLot.supplier", many: true, access: immutableRelationship, ui: notOnCreate }),
     ...trackingFields
   }
 });
@@ -4545,6 +4699,7 @@ async function firstUserAdminRoleId(context) {
 }
 
 // features/keystone/models/User.ts
+var SYSTEM_LINK = { createView: { fieldMode: "hidden" }, itemView: { fieldMode: "read" } };
 var User = (0, import_core44.list)({
   access: {
     operation: {
@@ -4606,14 +4761,14 @@ var User = (0, import_core44.list)({
       ],
       defaultValue: "not_started"
     }),
-    memberships: (0, import_fields48.relationship)({ ref: "OrganizationMembership.user", many: true, access: immutableRelationship }),
-    patientProfile: (0, import_fields48.relationship)({ ref: "PatientProfile.user", access: immutableRelationship }),
-    carts: (0, import_fields48.relationship)({ ref: "Cart.customer", many: true, access: immutableRelationship }),
-    orders: (0, import_fields48.relationship)({ ref: "Order.customer", many: true, access: immutableRelationship }),
-    prescriptionReviews: (0, import_fields48.relationship)({ ref: "PrescriptionReview.pharmacist", many: true, access: immutableRelationship }),
-    humanApprovals: (0, import_fields48.relationship)({ ref: "HumanApproval.actor", many: true, access: immutableRelationship }),
-    auditEvents: (0, import_fields48.relationship)({ ref: "AuditEvent.actor", many: true, access: immutableRelationship }),
-    createdMachineCredentials: (0, import_fields48.relationship)({ ref: "MachineCredential.createdBy", many: true, access: immutableRelationship }),
+    memberships: (0, import_fields48.relationship)({ ref: "OrganizationMembership.user", many: true, access: immutableRelationship, ui: SYSTEM_LINK }),
+    patientProfile: (0, import_fields48.relationship)({ ref: "PatientProfile.user", access: immutableRelationship, ui: SYSTEM_LINK }),
+    carts: (0, import_fields48.relationship)({ ref: "Cart.customer", many: true, access: immutableRelationship, ui: SYSTEM_LINK }),
+    orders: (0, import_fields48.relationship)({ ref: "Order.customer", many: true, access: immutableRelationship, ui: SYSTEM_LINK }),
+    prescriptionReviews: (0, import_fields48.relationship)({ ref: "PrescriptionReview.pharmacist", many: true, access: immutableRelationship, ui: SYSTEM_LINK }),
+    humanApprovals: (0, import_fields48.relationship)({ ref: "HumanApproval.actor", many: true, access: immutableRelationship, ui: SYSTEM_LINK }),
+    auditEvents: (0, import_fields48.relationship)({ ref: "AuditEvent.actor", many: true, access: immutableRelationship, ui: SYSTEM_LINK }),
+    createdMachineCredentials: (0, import_fields48.relationship)({ ref: "MachineCredential.createdBy", many: true, access: immutableRelationship, ui: SYSTEM_LINK }),
     ...trackingFields
   }
 });
@@ -4682,14 +4837,6 @@ function verifyGuestCartToken(token, expectedHash) {
   const expected = Buffer.from(expectedHash, "hex");
   return actual.length === expected.length && (0, import_node_crypto.timingSafeEqual)(actual, expected);
 }
-
-// features/keystone/mutations/lib/errors.ts
-var import_graphql = require("graphql");
-var DomainError = class extends import_graphql.GraphQLError {
-  constructor(message = "Invalid request", code = "BAD_USER_INPUT") {
-    super(message, { extensions: { code } });
-  }
-};
 
 // features/keystone/lib/product-photo.ts
 var PRODUCT_PHOTO_STORAGE = "my_images";
@@ -4848,7 +4995,10 @@ async function pharmacyCustomerAccount(_root, _args, context) {
   if (!user) throw new DomainError("Account not found");
   const linkedPatients = await context.sudo().query.PatientProfile.count({ where: { user: { id: { equals: userId } } } });
   const orders = await context.query.Order.findMany({ where: { customer: { id: { equals: userId } } }, orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: 50, query: "id orderNumber status totalAmount currencyCode createdAt lineItems { title quantity unitPriceAmount }" });
-  return { id: user.id, name: user.name, hasPatientProfile: linkedPatients > 0, orders };
+  const ids = orders.map((order) => order.id);
+  const payments = ids.length ? await context.sudo().query.Payment.findMany({ where: { order: { id: { in: ids } } }, query: "status order { id }" }) : [];
+  const refunded = new Set(ids.filter((id) => isFullyRefunded(payments.filter((payment) => payment.order?.id === id).map((payment) => payment.status))));
+  return { id: user.id, name: user.name, hasPatientProfile: linkedPatients > 0, orders: orders.map((order) => refunded.has(order.id) ? { ...order, status: "refunded" } : order) };
 }
 
 // features/keystone/mutations/index.ts
@@ -4931,6 +5081,11 @@ function eligibleLotQuantity(lot, now = Date.now()) {
 function isLotEligible(lot, now = Date.now()) {
   return eligibleLotQuantity(lot, now) > 0;
 }
+function lotSafeToHandOver(lot, now = Date.now()) {
+  if (["recalled", "expired", "quarantined"].includes(String(lot.status))) return false;
+  if (!calendarDateStillValid(lot.expirationDate, lot.location?.timezone, now)) return false;
+  return !lotHasBlockingRecall(lot);
+}
 
 // features/keystone/mutations/lib/authorization.ts
 async function requireTenantMembership(context, input) {
@@ -4972,7 +5127,7 @@ async function requireTenantMembership(context, input) {
   };
   const membership = input.pharmacist ? activeMemberships.find(hasCurrentCredentialEvidence) : activeMemberships.find((entry) => !entry.location) || activeMemberships[0];
   if (!membership && input.pharmacist) {
-    throw new DomainError("Current organization-recorded pharmacist credential review evidence is required; the software does not validate licensure");
+    throw new DomainError("A pharmacist licence review must be on file for you before this step. Ask the store administrator to record it under Credential review.");
   }
   return { userId, membership: membership || activeMemberships[0] };
 }
@@ -5074,7 +5229,7 @@ async function assertCurrentTransactionActor(context) {
   const session = context.session;
   if (session.tokenVersion !== void 0 && Number(session.tokenVersion) !== actor.tokenVersion) throw new DomainError("Current session was revoked");
   for (const permission2 of Object.keys(permissions)) {
-    if (session.data?.role?.[permission2] === true && actor.role?.[permission2] !== true) throw new DomainError("Current operator permission was revoked");
+    if (session.data?.role?.[permission2] === true && actor.role?.[permission2] !== true) throw new DomainError("Your permission for this step was removed. Ask the store administrator.");
   }
 }
 
@@ -5252,6 +5407,7 @@ async function loadAndAssertCartAccess(context, cartId, guestToken, options = {}
   });
   if (!cart || cart.status !== "active" && !(options.allowSubmitted && cart.status === "submitted")) throw new DomainError("Active cart not found");
   if (!options.allowExpired && isCartExpired(cart)) throw new DomainError("Cart has expired");
+  if (options.trusted) return cart;
   const userId = context.session?.itemId;
   if (userId) {
     if (cart.customer?.id !== userId) throw new DomainError("You do not have access to this cart");
@@ -5298,6 +5454,26 @@ function isManualPaymentProvider(provider) {
 }
 function paymentProviderOption(provider) {
   return { code: provider.code, name: provider.name, payAtPickup: isManualPaymentProvider(provider) };
+}
+function checkoutDetails(value) {
+  if (!value || typeof value !== "object") return null;
+  const raw = value;
+  const text44 = (key, max) => typeof raw[key] === "string" ? raw[key].trim().slice(0, max) : "";
+  const fulfillmentMethod = raw.fulfillmentMethod === "delivery" ? "delivery" : "pickup";
+  const address = raw.shippingAddress && typeof raw.shippingAddress === "object" ? raw.shippingAddress : null;
+  if (!text44("email", 320) || !text44("customerName", 120) || raw.privacyConsentAccepted !== true) return null;
+  return {
+    email: text44("email", 320),
+    phone: text44("phone", 40),
+    customerName: text44("customerName", 120),
+    fulfillmentMethod,
+    shippingAddress: fulfillmentMethod === "delivery" ? address : null,
+    // The pickup time chosen at checkout, so an order finished by the card sweep keeps it.
+    ...fulfillmentMethod === "pickup" && typeof raw.pickupAt === "string" && !Number.isNaN(new Date(raw.pickupAt).getTime()) ? { pickupAt: new Date(raw.pickupAt).toISOString() } : {},
+    privacyConsentAccepted: true,
+    policyVersion: text44("policyVersion", 40),
+    statementKey: text44("statementKey", 120)
+  };
 }
 function paymentSessionResult(session) {
   return {
@@ -5376,8 +5552,10 @@ async function refundPharmacyPayment(_root, args, context) {
     return { success: true, reused: false, paymentId: current.id, status: "refunded", amount: current.amount };
   });
 }
+var SPENT_PAYMENT_SESSION_STATUSES = ["compensated", "compensation_pending", "refunded"];
 async function initiatePharmacyPaymentSession(_root, args, context) {
   const cart = await loadAndAssertCartAccess(context, args.cartId, args.guestToken);
+  const checkout = checkoutDetails(args.checkout);
   if (!cart.items.length || cart.totalAmount < 1) throw new DomainError("Cart is empty");
   const provider = (await context.sudo().query.PaymentProvider.findMany({
     where: { code: { equals: args.providerCode }, organization: { id: { equals: cart.organization.id } } },
@@ -5389,9 +5567,9 @@ async function initiatePharmacyPaymentSession(_root, args, context) {
   const prepared = await withDomainTransaction(context, [`cart:${cart.id}`, `payment-session:${idempotencyKey}`], async (transactionContext) => {
     const sudo = transactionContext.sudo();
     const existing = await sudo.query.PaymentSession.findOne({ where: { idempotencyKey }, query: "id amount currencyCode status externalPaymentId data provider { code name }" });
-    if (existing?.externalPaymentId) return existing;
+    if (existing && SPENT_PAYMENT_SESSION_STATUSES.includes(existing.status)) throw new DomainError("This payment was refunded. Change your cart to pay again.");
     const current = await loadAndAssertCartAccess(transactionContext, cart.id, args.guestToken);
-    for (const session of current.paymentSessions.filter((entry) => entry.isSelected)) {
+    for (const session of current.paymentSessions.filter((entry) => entry.isSelected && entry.id !== existing?.id)) {
       await sudo.query.PaymentSession.updateOne({ where: { id: session.id }, data: { isSelected: false } });
     }
     if (existing) {
@@ -5414,10 +5592,14 @@ async function initiatePharmacyPaymentSession(_root, args, context) {
       query: "id amount currencyCode status externalPaymentId data provider { code name }"
     });
   });
-  if (prepared.externalPaymentId) return paymentSessionResult(prepared);
+  if (prepared.externalPaymentId) {
+    if (!checkout) return paymentSessionResult(prepared);
+    const updated = await context.sudo().query.PaymentSession.updateOne({ where: { id: prepared.id }, data: { data: { ...prepared.data || {}, checkout } }, query: "id amount currencyCode status externalPaymentId data provider { code name }" });
+    return paymentSessionResult(updated);
+  }
   let providerData;
   try {
-    providerData = await createPayment({ provider, cart: { id: cart.id }, amount: cart.totalAmount, currency: prepared.currencyCode });
+    providerData = await createPayment({ provider, cart: { id: cart.id }, amount: prepared.amount, currency: prepared.currencyCode });
   } catch (error) {
     await withDomainTransaction(context, [`payment-session:${prepared.id}`], async (transactionContext) => {
       await transactionContext.sudo().query.PaymentSession.updateOne({
@@ -5429,13 +5611,14 @@ async function initiatePharmacyPaymentSession(_root, args, context) {
   }
   const externalPaymentId = providerData?.paymentIntentId || providerData?.orderId || (isManualPaymentProvider(provider) ? `manual:${prepared.id}` : null);
   if (!externalPaymentId) throw new DomainError("Payment provider did not return a payment reference");
+  globalThis.__pharmacyCardSweepArm?.();
   return withDomainTransaction(context, [`payment-session:${prepared.id}`], async (transactionContext) => {
     const session = await transactionContext.sudo().query.PaymentSession.updateOne({
       where: { id: prepared.id },
       data: {
         status: normalizeStatus(providerData.status),
         externalPaymentId,
-        data: providerData,
+        data: checkout ? { ...providerData, checkout } : providerData,
         reconciliationStatus: "pending",
         lastReconciledAt: (/* @__PURE__ */ new Date()).toISOString()
       },
@@ -5678,7 +5861,7 @@ async function pharmacyPosCashReceipt(_root, args, context) {
 }
 async function refundPharmacyCashPayment(_root, args, context) {
   requirePermission(context, "canManagePayments");
-  if (!args.idempotencyKey?.trim()) throw new DomainError("Idempotency key is required");
+  if (!args.idempotencyKey?.trim()) throw new DomainError("That could not be saved. Reload the page and try again.");
   const requestFingerprint = (0, import_node_crypto5.createHash)("sha256").update(JSON.stringify({ paymentId: args.paymentId, cashReturnedAmount: args.cashReturnedAmount, reason: args.reason?.trim(), attested: args.attested })).digest("hex");
   return withDomainTransaction(context, [`payment:${args.paymentId}`, `cash-refund:${args.idempotencyKey}`], async (transactionContext) => {
     const sudo = transactionContext.sudo();
@@ -5703,6 +5886,11 @@ async function refundPharmacyCashPayment(_root, args, context) {
 
 // features/keystone/mutations/publicQueries.ts
 var import_node_crypto6 = require("node:crypto");
+function publicWeeklyHours(value, timeZone) {
+  const hours = normalizeWeeklyHours(value);
+  if (!hours?.closedDates?.length) return hours;
+  return { store: weekWithClosedDates(hours.store, timeZone, hours.closedDates), pharmacy: weekWithClosedDates(hours.pharmacy, timeZone, hours.closedDates) };
+}
 var PUBLIC_CATALOG_SEARCH_LIMIT = 100;
 var PUBLIC_CATALOG_CURSOR_LIMIT = 2048;
 function normalizePublicCatalogSearch(search) {
@@ -5862,7 +6050,7 @@ async function publicPharmacyTenant(_root, args, context) {
     address: location.address,
     phone: location.phone,
     timezone: location.timezone || "America/New_York",
-    hours: normalizeWeeklyHours(location.hours),
+    hours: publicWeeklyHours(location.hours, location.timezone),
     onlineOrderingEnabled: location.onlineOrderingEnabled === true,
     pickupEnabled: location.pickupEnabled === true,
     deliveryEnabled: location.deliveryEnabled === true
@@ -6102,10 +6290,10 @@ var import_node_crypto8 = require("node:crypto");
 // features/keystone/workflows/clinical-safety.ts
 function assertDrugReferenceEligibleForBoundedDispensing(input) {
   if (input.sourceVerified !== true || input.marketingStatus !== "active" || input.controlledSchedule !== "none") {
-    throw new Error("A current operator-reviewed, active, non-controlled drug reference is required");
+    throw new DomainError("This medication needs a current drug reference review (active, not a controlled substance). Record it under Credential review.");
   }
   if (!input.sourceName?.trim() || !input.sourceVersion?.trim() || !input.sourceReference?.trim() || !input.reviewedAt || Number.isNaN(new Date(input.reviewedAt).getTime())) {
-    throw new Error("Drug reference provenance evidence is incomplete");
+    throw new DomainError("The drug reference review is missing its source details. Record it again under Credential review.");
   }
 }
 function isHumanSafetyReviewStale(input, expectedFillNumber, latestEvidenceChange) {
@@ -6115,7 +6303,7 @@ function isHumanSafetyReviewStale(input, expectedFillNumber, latestEvidenceChang
   return Number.isFinite(reviewedAt) && Number.isFinite(evidenceChangedAt) && evidenceChangedAt > reviewedAt;
 }
 function assertCurrentHumanSafetyReview(input, expectedFillNumber, latestPatientRecordChange) {
-  if (!input || input.fillNumber !== expectedFillNumber || !["clear", "override"].includes(input.outcome || "")) throw new Error("A current human clinical safety review is required for this fill");
+  if (!input || input.fillNumber !== expectedFillNumber || !["clear", "override"].includes(input.outcome || "")) throw new DomainError("Save the clinical safety review for this fill first.");
   for (const [name, value] of Object.entries({
     allergies: input.allergiesReviewed,
     medicationHistory: input.medicationHistoryReviewed,
@@ -6125,19 +6313,19 @@ function assertCurrentHumanSafetyReview(input, expectedFillNumber, latestPatient
     dose: input.doseReviewed,
     counselingPlan: input.counselingPlanReviewed
   })) {
-    if (value !== true) throw new Error(`${name} review evidence is incomplete`);
+    if (value !== true) throw new DomainError(`Tick every safety check before saving (${name} is not ticked).`);
   }
-  if (!input.reviewReference?.trim() || !input.reviewedAt || Number.isNaN(new Date(input.reviewedAt).getTime())) throw new Error("Clinical safety review source evidence is incomplete");
-  if (input.outcome === "override" && (!input.overrideReason || input.overrideReason.trim().length < 8)) throw new Error("A meaningful human override reason is required");
+  if (!input.reviewReference?.trim() || !input.reviewedAt || Number.isNaN(new Date(input.reviewedAt).getTime())) throw new DomainError("Enter the reference used for the safety review.");
+  if (input.outcome === "override" && (!input.overrideReason || input.overrideReason.trim().length < 8)) throw new DomainError("Enter the reason for the override (at least 8 characters).");
   if (latestPatientRecordChange && new Date(latestPatientRecordChange).getTime() > new Date(input.reviewedAt).getTime()) {
-    throw new Error("Patient identity, allergy, or medication history changed after the safety review");
+    throw new DomainError("The patient's ID, allergies or medications changed after the safety review. Do the safety review again.");
   }
 }
 function assertPrescriptionItemProductIdentity(input) {
   const reviewedDrugReferenceId = input.drugReference?.id;
   const productDrugReferenceId = input.product?.drugReference?.id;
   if (!input.product?.id || !reviewedDrugReferenceId || !productDrugReferenceId || reviewedDrugReferenceId !== productDrugReferenceId) {
-    throw new Error("Prescription product identity does not match the drug reference reviewed at intake; dispensing is blocked");
+    throw new DomainError("This product no longer matches the medication reviewed at intake, so it cannot be dispensed. Check the product's drug reference.");
   }
 }
 function currentFillNumber(item) {
@@ -6162,7 +6350,7 @@ function fillHash(value) {
 }
 function parseFillPolicy(value) {
   if (!value || typeof value.version !== "string" || !value.version.trim() || value.version.length > 100 || typeof value.reference !== "string" || !value.reference.trim() || value.reference.length > 1e3 || value.consumeOn !== "first_dispense" || typeof value.allowPartial !== "boolean" || !Number.isSafeInteger(value.reservationMinutes) || value.reservationMinutes < 1 || value.reservationMinutes > 525600 || !Array.isArray(value.releaseReasons) || !value.releaseReasons.length || value.releaseReasons.some((r) => !["cancelled", "no_pickup", "expired"].includes(r))) {
-    throw new Error("Versioned pharmacist-reviewed fill policy is required; no clinical policy is inferred");
+    throw new DomainError("Set the pharmacy's fill policy first.");
   }
   return {
     version: value.version.trim(),
@@ -6208,28 +6396,28 @@ function prescriptionAuthorityVersion(p2) {
 }
 function assertFillConservation(f) {
   for (const v of [f.version, f.authorizedQuantity, f.quantityDispensed, f.quantityReleased]) {
-    if (!Number.isSafeInteger(v) || v < 0 || v > 2147483647) throw new Error("Fill counters require reconciliation");
+    if (!Number.isSafeInteger(v) || v < 0 || v > 2147483647) throw new DomainError("Fill counters require reconciliation");
   }
-  if (f.authorizedQuantity < 1 || f.version < 1 || f.version >= 2147483647 || f.quantityDispensed + f.quantityReleased > f.authorizedQuantity) throw new Error("Fill quantity conservation violated");
-  if (!["original", "refill"].includes(f.kind) || !["reserved", "consumed", "released"].includes(f.creditState)) throw new Error("Fill entitlement evidence is invalid");
-  if (f.quantityDispensed > 0 !== (f.creditState === "consumed")) throw new Error("Dispensed quantity must retain exactly one consumed entitlement");
-  if (!["requested", "approved", "partially_dispensed", "ready", "dispensed", "released"].includes(f.status) || f.creditState === "released" && f.status !== "released") throw new Error("Fill lifecycle evidence is invalid");
-  if (["requested", "approved"].includes(f.status) && (f.quantityDispensed !== 0 || f.quantityReleased !== 0 || f.creditState !== "reserved")) throw new Error("Unconsumed reservation evidence is invalid");
-  if (f.status === "partially_dispensed" && (f.quantityDispensed < 1 || f.quantityDispensed >= f.authorizedQuantity || f.quantityReleased !== 0)) throw new Error("Partial fill evidence is invalid");
-  if (["ready", "dispensed"].includes(f.status) && (f.quantityDispensed !== f.authorizedQuantity || f.quantityReleased !== 0)) throw new Error("Completed fill evidence is invalid");
-  if (["ready", "dispensed", "released"].includes(f.status) && f.quantityDispensed + f.quantityReleased !== f.authorizedQuantity) throw new Error("Closed fill must account for every authorized unit");
+  if (f.authorizedQuantity < 1 || f.version < 1 || f.version >= 2147483647 || f.quantityDispensed + f.quantityReleased > f.authorizedQuantity) throw new DomainError("Fill quantity conservation violated");
+  if (!["original", "refill"].includes(f.kind) || !["reserved", "consumed", "released"].includes(f.creditState)) throw new DomainError("Fill entitlement evidence is invalid");
+  if (f.quantityDispensed > 0 !== (f.creditState === "consumed")) throw new DomainError("Dispensed quantity must retain exactly one consumed entitlement");
+  if (!["requested", "approved", "partially_dispensed", "ready", "dispensed", "released"].includes(f.status) || f.creditState === "released" && f.status !== "released") throw new DomainError("Fill lifecycle evidence is invalid");
+  if (["requested", "approved"].includes(f.status) && (f.quantityDispensed !== 0 || f.quantityReleased !== 0 || f.creditState !== "reserved")) throw new DomainError("Unconsumed reservation evidence is invalid");
+  if (f.status === "partially_dispensed" && (f.quantityDispensed < 1 || f.quantityDispensed >= f.authorizedQuantity || f.quantityReleased !== 0)) throw new DomainError("Partial fill evidence is invalid");
+  if (["ready", "dispensed"].includes(f.status) && (f.quantityDispensed !== f.authorizedQuantity || f.quantityReleased !== 0)) throw new DomainError("Completed fill evidence is invalid");
+  if (["ready", "dispensed", "released"].includes(f.status) && f.quantityDispensed + f.quantityReleased !== f.authorizedQuantity) throw new DomainError("Closed fill must account for every authorized unit");
 }
 function dispenseFillPlan(f, expectedVersion, quantity, now = Date.now(), hold = false) {
   assertFillConservation(f);
-  if (f.version !== expectedVersion) throw new Error("Fill version changed; refresh the workbench");
-  if (!["approved", "partially_dispensed"].includes(f.status)) throw new Error("Fill is not approved for dispensing");
+  if (f.version !== expectedVersion) throw new DomainError("This fill was changed by someone else. Reload the page and try again.");
+  if (!["approved", "partially_dispensed"].includes(f.status)) throw new DomainError("Fill is not approved for dispensing");
   const expiry = new Date(f.expiresAt).getTime();
-  if (!Number.isFinite(expiry) || expiry <= now) throw new Error("Fill reservation expired; record an authorized release");
-  if (!Number.isSafeInteger(quantity) || quantity < 1 || quantity > f.authorizedQuantity - f.quantityDispensed - f.quantityReleased) throw new Error("Quantity exceeds this fill reservation");
+  if (!Number.isFinite(expiry) || expiry <= now) throw new DomainError("This fill was reserved too long ago. Release it and reserve it again.");
+  if (!Number.isSafeInteger(quantity) || quantity < 1 || quantity > f.authorizedQuantity - f.quantityDispensed - f.quantityReleased) throw new DomainError("Quantity exceeds this fill reservation");
   const policy = parseFillPolicy(f.policySnapshot);
-  if (!policy.allowPartial && quantity !== f.authorizedQuantity - f.quantityDispensed) throw new Error("Partial dispensing is not admitted by the recorded fill policy");
+  if (!policy.allowPartial && quantity !== f.authorizedQuantity - f.quantityDispensed) throw new DomainError("Partial dispensing is not admitted by the recorded fill policy");
   const quantityDispensed = f.quantityDispensed + quantity;
-  if (hold && (f.quantityDispensed !== 0 || quantityDispensed !== f.authorizedQuantity)) throw new Error("Will-call holds one complete fill; partial fills are handed off directly");
+  if (hold && (f.quantityDispensed !== 0 || quantityDispensed !== f.authorizedQuantity)) throw new DomainError("Will-call holds one complete fill; partial fills are handed off directly");
   return {
     quantityDispensed,
     creditState: "consumed",
@@ -6240,11 +6428,11 @@ function dispenseFillPlan(f, expectedVersion, quantity, now = Date.now(), hold =
 }
 function releaseFillPlan(f, expectedVersion, cause, now = Date.now()) {
   assertFillConservation(f);
-  if (f.version !== expectedVersion) throw new Error("Fill version changed; refresh the workbench");
-  if (f.status === "ready") throw new Error("A filled will-call fill is returned to stock, not released");
-  if (!["requested", "approved", "partially_dispensed"].includes(f.status)) throw new Error("Fill is already closed");
-  if (!parseFillPolicy(f.policySnapshot).releaseReasons.includes(cause)) throw new Error("Release reason is not admitted by the recorded fill policy");
-  if (cause === "expired" && (!Number.isFinite(new Date(f.expiresAt).getTime()) || new Date(f.expiresAt).getTime() > now)) throw new Error("Reservation has not expired");
+  if (f.version !== expectedVersion) throw new DomainError("This fill was changed by someone else. Reload the page and try again.");
+  if (f.status === "ready") throw new DomainError("A filled will-call fill is returned to stock, not released");
+  if (!["requested", "approved", "partially_dispensed"].includes(f.status)) throw new DomainError("Fill is already closed");
+  if (!parseFillPolicy(f.policySnapshot).releaseReasons.includes(cause)) throw new DomainError("Release reason is not admitted by the recorded fill policy");
+  if (cause === "expired" && (!Number.isFinite(new Date(f.expiresAt).getTime()) || new Date(f.expiresAt).getTime() > now)) throw new DomainError("Reservation has not expired");
   return {
     status: "released",
     version: f.version + 1,
@@ -6255,16 +6443,16 @@ function releaseFillPlan(f, expectedVersion, cause, now = Date.now()) {
 }
 function pickupFillPlan(f, expectedVersion) {
   assertFillConservation(f);
-  if (f.version !== expectedVersion) throw new Error("Fill version changed; refresh the workbench");
-  if (f.status !== "ready") throw new Error("Only a filled will-call fill can be picked up");
+  if (f.version !== expectedVersion) throw new DomainError("This fill was changed by someone else. Reload the page and try again.");
+  if (f.status !== "ready") throw new DomainError("Only a filled will-call fill can be picked up");
   return { status: "dispensed", version: f.version + 1 };
 }
 function returnToStockPlan(f, expectedVersion, cause, alreadyReturned = false, now = Date.now()) {
   assertFillConservation(f);
   if (alreadyReturned && f.status === "released") return { noop: true };
-  if (f.status === "dispensed") throw new Error("Picked-up fills cannot be returned to stock");
-  if (f.status !== "ready") throw new Error("Only a filled will-call fill can be returned to stock");
-  if (f.version !== expectedVersion) throw new Error("Fill version changed; refresh the workbench");
+  if (f.status === "dispensed") throw new DomainError("Picked-up fills cannot be returned to stock");
+  if (f.status !== "ready") throw new DomainError("Only a filled will-call fill can be returned to stock");
+  if (f.version !== expectedVersion) throw new DomainError("This fill was changed by someone else. Reload the page and try again.");
   const unconsumed = { ...f, status: "approved", quantityDispensed: 0, creditState: "reserved" };
   const release = releaseFillPlan(unconsumed, f.version, cause, now);
   return { noop: false, unitsRestocked: f.quantityDispensed, restoreRefill: f.kind === "refill", release, data: { quantityDispensed: 0 } };
@@ -6284,14 +6472,14 @@ function isValidNpi(value) {
   return (10 - sum % 10) % 10 === check;
 }
 function assertPrescriptionClinicallyEligible(input, now = Date.now()) {
-  if (input.sourceVerificationStatus !== "human_verified") throw new DomainError("Prescription source must be verified by an authorized human");
+  if (input.sourceVerificationStatus !== "human_verified") throw new DomainError("A pharmacist must verify the prescription first.");
   const timeZone = input.location?.timezone;
   if (!calendarDateNotFuture(input.writtenAt, timeZone, now)) throw new DomainError("Prescription written date is invalid");
   if (!calendarDateStillValid(input.expiresAt, timeZone, now)) throw new DomainError("Prescription is expired");
   const prescriber = input.prescriber;
   const credentialExpiry = prescriber?.credentialExpiresAt ? new Date(prescriber.credentialExpiresAt).getTime() : Number.NaN;
   if (prescriber?.verificationStatus !== "validated" || prescriber.externalValidationComplete !== true || !["organization_recorded", "external_provider"].includes(prescriber.verificationMethod || "") || !isValidNpi(prescriber.npi) || !prescriber.credentialType?.trim() || !prescriber.credentialJurisdiction?.trim() || !prescriber.credentialIdentifier?.trim() || !prescriber.validationReference?.trim() || !prescriber.verifiedBy?.id || !Number.isFinite(credentialExpiry) || credentialExpiry <= now) {
-    throw new DomainError("Current organization-recorded prescriber identity and credential review evidence is required");
+    throw new DomainError("This prescriber's licence has not been checked yet. Record it under Credential review, or choose another prescriber.");
   }
 }
 
@@ -6311,7 +6499,7 @@ function fillStore(context) {
 async function currentFillPermission(context, permission2) {
   requirePermission(context, permission2);
   const actor = await context.sudo().query.User.findOne({ where: { id: context.session.itemId }, query: `id role { ${permission2} }` });
-  if (!actor?.role?.[permission2]) throw new DomainError("Current operator permission was revoked");
+  if (!actor?.role?.[permission2]) throw new DomainError("Your permission for this step was removed. Ask the store administrator.");
 }
 async function loadFillPrescription(context, prescriptionId) {
   const p2 = await context.sudo().query.Prescription.findOne({ where: { id: prescriptionId }, query: FILL_PRESCRIPTION_QUERY });
@@ -6420,7 +6608,7 @@ async function reserveFillInTransaction(context, p2, item, input) {
     return { fill: existing, reused: true };
   }
   if (await q.PrescriptionFill.findOne({ where: { openKey: `item:${item.id}` }, query: "id" })) throw new DomainError("This item already has an open fill; recover or release that fill");
-  if (!p2.organization.prescriptionFillPolicy?.approvalId) throw new DomainError("Fill policy lacks recorded operator approval");
+  if (!p2.organization.prescriptionFillPolicy?.approvalId) throw new DomainError("Set the pharmacy's fill policy under Credential review first.");
   if (p2.organization.cashSalesEnabled !== true || !p2.organization.cashTaxPolicyReference?.trim() || !p2.organization.cashPolicyReviewedAt || !Number.isInteger(p2.organization.cashTaxRateBps)) throw new DomainError("Reviewed cash/tax policy is required before fill reservation");
   if (item.product.currencyCode !== "USD" || !Number.isSafeInteger(item.product.priceAmount) || item.product.priceAmount < 0) throw new DomainError("Fill price/currency requires bounded USD cash policy reconciliation");
   const cashPolicy = { taxRateBps: p2.organization.cashTaxRateBps, policyReference: p2.organization.cashTaxPolicyReference };
@@ -6463,7 +6651,7 @@ async function reserveFillInTransaction(context, p2, item, input) {
 }
 async function reservePharmacyPrescriptionFill(_root, args, context) {
   await currentFillPermission(context, "canReviewPrescriptions");
-  if (!args.idempotencyKey?.trim()) throw new DomainError("Idempotency key is required");
+  if (!args.idempotencyKey?.trim()) throw new DomainError("That could not be saved. Reload the page and try again.");
   return withDomainTransaction(context, [`prescription:${args.prescriptionId}`, `prescription-item:${args.prescriptionItemId}`, `fill-command:${args.idempotencyKey}`], async (tx) => {
     const p2 = await loadFillPrescription(tx, args.prescriptionId);
     const { userId } = await requireTenantMembership(tx, { organizationId: p2.organization.id, locationId: p2.location.id, pharmacist: true });
@@ -6494,7 +6682,7 @@ async function reservePharmacyPrescriptionFill(_root, args, context) {
 }
 async function releasePharmacyPrescriptionFill(_root, args, context) {
   await currentFillPermission(context, "canReviewPrescriptions");
-  if (!args.idempotencyKey?.trim()) throw new DomainError("Idempotency key is required");
+  if (!args.idempotencyKey?.trim()) throw new DomainError("That could not be saved. Reload the page and try again.");
   return withDomainTransaction(context, [`prescription:${args.prescriptionId}`, `fill-command:${args.idempotencyKey}`], async (tx) => {
     const p2 = await loadFillPrescription(tx, args.prescriptionId);
     const { userId } = await requireTenantMembership(tx, { organizationId: p2.organization.id, locationId: p2.location.id, pharmacist: true });
@@ -6579,7 +6767,7 @@ async function recordPharmacyFillPolicy(_root, args, context) {
   await currentFillPermission(context, "canManageOrganizations");
   await currentFillPermission(context, "canApproveConsequentialActions");
   const policy = parseFillPolicy(args.policy);
-  if (!args.idempotencyKey?.trim()) throw new DomainError("Idempotency key is required");
+  if (!args.idempotencyKey?.trim()) throw new DomainError("That could not be saved. Reload the page and try again.");
   return withDomainTransaction(context, [`fill-policy:${args.organizationId}`, `fill-policy-command:${args.idempotencyKey}`], async (tx) => {
     const { userId } = await requireTenantMembership(tx, { organizationId: args.organizationId, organizationWide: true, pharmacist: true });
     await currentFillPermission(tx, "canManageOrganizations");
@@ -6653,7 +6841,7 @@ function clinicalSafetyReviewRequestFingerprint(input) {
 async function recordPrescriptionClinicalSafetyReview(_root, args, context) {
   requirePermission(context, "canReviewPrescriptions");
   if (!["clear", "override", "rejected"].includes(args.outcome)) throw new DomainError("Clinical safety review outcome is invalid");
-  if (!args.idempotencyKey?.trim()) throw new DomainError("Idempotency key is required");
+  if (!args.idempotencyKey?.trim()) throw new DomainError("That could not be saved. Reload the page and try again.");
   const candidate = {
     fillNumber: 1,
     ...args,
@@ -6666,7 +6854,7 @@ async function recordPrescriptionClinicalSafetyReview(_root, args, context) {
       where: { id: args.prescriptionId },
       query: 'id status organization { id } location { id } patient { id identityVerificationStatus identityReference identityVerifiedAt identityVerifiedBy { id } allergies(where: { status: { in: ["active", "none_known"] } }) { id updatedAt } medications(where: { status: { in: ["current", "none_known"] } }) { id updatedAt } } items { id fillLineage activeFillNumber refillsAuthorized refillsRemaining drugReference { id } }'
     });
-    if (!prescription || !["pending_review", "needs_information", "approved"].includes(prescription.status)) throw new DomainError("Prescription is not available for clinical safety review");
+    if (!prescription || !["pending_review", "needs_information", "approved"].includes(prescription.status)) throw new DomainError("This prescription is not at a step that takes a safety review.");
     const { userId } = await requireTenantMembership(transactionContext, { organizationId: prescription.organization.id, locationId: prescription.location.id, pharmacist: true });
     let fill = null;
     if (prescription.items.some((item) => item.fillLineage === FILL_LINEAGE)) {
@@ -6675,10 +6863,10 @@ async function recordPrescriptionClinicalSafetyReview(_root, args, context) {
       if (args.fillId) {
         fill = await fillStore(transactionContext).PrescriptionFill.findOne({ where: { id: args.fillId }, query: FILL_QUERY });
         const item = current.items.find((entry) => entry.id === fill?.prescriptionItem?.id);
-        if (!fill || !item || fill.version !== args.expectedFillVersion || !["approved", "partially_dispensed"].includes(fill.status) || new Date(fill.expiresAt).getTime() <= Date.now()) throw new DomainError("A current fill identity/version is required for safety review");
+        if (!fill || !item || fill.version !== args.expectedFillVersion || !["approved", "partially_dispensed"].includes(fill.status) || new Date(fill.expiresAt).getTime() <= Date.now()) throw new DomainError("This fill changed or its reservation ran out. Reload the page and try again.");
         assertFillBinding(fill, current, item);
         await assertItemFillLedger(transactionContext, current, item);
-      } else if (!["pending_review", "needs_information"].includes(prescription.status)) throw new DomainError("Exact fill reservation is required; an intake review does not clear a new reservation");
+      } else if (!["pending_review", "needs_information"].includes(prescription.status)) throw new DomainError("Reserve the fill first, then save the safety review for it.");
     }
     const requestFingerprint = clinicalSafetyReviewRequestFingerprint({
       organizationId: prescription.organization.id,
@@ -6700,8 +6888,8 @@ async function recordPrescriptionClinicalSafetyReview(_root, args, context) {
       reason: args.reason,
       attested: args.attested
     });
-    if (prescription.patient.identityVerificationStatus !== "confirmed" || !prescription.patient.identityReference?.trim() || !prescription.patient.identityVerifiedAt || !prescription.patient.identityVerifiedBy?.id) throw new DomainError("Current operator-recorded patient identity evidence is required before clinical review");
-    if (!prescription.patient.allergies?.length || !prescription.patient.medications?.length) throw new DomainError("Explicit allergy and medication history evidence is required; record no-known/no-current entries when applicable");
+    if (prescription.patient.identityVerificationStatus !== "confirmed" || !prescription.patient.identityReference?.trim() || !prescription.patient.identityVerifiedAt || !prescription.patient.identityVerifiedBy?.id) throw new DomainError("Check the patient's ID and record it on the patient page before the review.");
+    if (!prescription.patient.allergies?.length || !prescription.patient.medications?.length) throw new DomainError("Record the patient's allergies and current medications first (or record that there are none).");
     const fillNumbers = prescription.items.map((item) => currentFillNumber(item));
     const fillNumber = Math.max(...fillNumbers);
     if (!fillNumbers.length || fillNumbers.some((value) => value !== fillNumber)) throw new DomainError("Prescription items are not aligned to one fill review");
@@ -6716,7 +6904,7 @@ async function recordPrescriptionClinicalSafetyReview(_root, args, context) {
       take: 100,
       query: "id drugReference { id } status marketingStatusSnapshot controlledScheduleSnapshot sourceName sourceVersion sourceReference reviewedAt"
     });
-    if (!drugReferenceIds.length || drugReviews.length !== drugReferenceIds.length) throw new DomainError("Every prescription item requires drug reference review evidence");
+    if (!drugReferenceIds.length || drugReviews.length !== drugReferenceIds.length) throw new DomainError("This medication has not been reviewed yet. Record its drug reference review under Credential review.");
     for (const review2 of drugReviews) assertDrugReferenceEligibleForBoundedDispensing({ sourceVerified: review2.status === "active", marketingStatus: review2.marketingStatusSnapshot, controlledSchedule: review2.controlledScheduleSnapshot, sourceName: review2.sourceName, sourceVersion: review2.sourceVersion, sourceReference: review2.sourceReference, reviewedAt: review2.reviewedAt });
     const approval = await createHumanApproval(transactionContext, { organizationId: prescription.organization.id, locationId: prescription.location.id, actorId: userId, actionType: "clinical_safety_review", reason: args.reason, attested: args.attested, evidence: { prescriptionId: prescription.id, fillId: fill?.id || null, itemVersion: fill?.itemVersion || null, authorityVersion: fill?.authorityVersion || null, fillNumber, outcome: args.outcome, reviewReference: args.reviewReference.trim(), softwareClinicalDecisionPerformed: false } });
     const review = await sudo.query.ClinicalSafetyReview.createOne({
@@ -7101,7 +7289,9 @@ async function readEventProjection(context, scope, fill, metadata, policyVersion
     orderId = id;
     orderNumber2 = receipt.orderNumber;
   }
-  return { id: event.id, action: event.action, version: event.version, quantity: event.quantity, occurredAt: event.createdAt, actorName: "Recorded operator", reason, orderId, orderNumber: orderNumber2 };
+  const actor = event.actorId ? record(await q.User.findOne({ where: { id: event.actorId }, query: "id name" })) : {};
+  const actorName = typeof actor.name === "string" && actor.name.trim() ? actor.name : "Staff";
+  return { id: event.id, action: event.action, version: event.version, quantity: event.quantity, occurredAt: event.createdAt, actorName, reason, orderId, orderNumber: orderNumber2 };
 }
 async function readEventPage(context, scope, fill, take, boundary = {}) {
   const q = readStore(context);
@@ -7346,6 +7536,12 @@ async function transitionInTransaction(args, context) {
     const payments = fulfillment.order.payments || [];
     const pickupPayments = payments.filter((payment) => payment.status === "pending" && isManualPaymentProvider(payment.provider || {}));
     if (args.status === "handed_off" && !payments.some((payment) => payment.status === "captured") && !pickupPayments.length) throw new DomainError("Payment must be captured before handoff");
+    if (args.status === "handed_off" && fulfillment.status !== "handed_off") {
+      const lotIds = [...new Set((fulfillment.order.lineItems || []).flatMap((line) => (Array.isArray(line.lotAllocationSnapshot) ? line.lotAllocationSnapshot : []).map((allocation) => allocation.lotId)).filter(Boolean))];
+      const lots = lotIds.length ? await sudo.query.InventoryLot.findMany({ where: { id: { in: lotIds } }, query: "id lotNumber status expirationDate recalls { status } location { timezone }" }) : [];
+      const unsafe = lots.find((lot) => !lotSafeToHandOver(lot));
+      if (unsafe) throw new DomainError(`Lot ${unsafe.lotNumber} is recalled, quarantined or expired; this order cannot be handed over`);
+    }
     if (fulfillment.status === args.status) {
       return { success: true, reused: true, fulfillmentId: fulfillment.id, orderId: fulfillment.order.id, status: args.status, approvalId: fulfillment.order.approval?.id };
     }
@@ -7370,9 +7566,9 @@ async function transitionInTransaction(args, context) {
       if (allocations.some((a) => !a.lotId || !Number.isSafeInteger(a.quantity) || a.quantity <= 0)) throw new DomainError("Invalid original inventory allocation");
       await acquireTransactionLocks(transactionContext, allocations.map((a) => `lot:${a.lotId}`));
       for (const allocation of allocations) {
-        const lot = await sudo.query.InventoryLot.findOne({ where: { id: allocation.lotId }, query: "id quantityAvailable product { id organization { id } } location { id }" });
+        const lot = await sudo.query.InventoryLot.findOne({ where: { id: allocation.lotId }, query: "id status quantityAvailable product { id organization { id } } location { id }" });
         if (!lot || lot.product?.id !== allocation.productId || lot.product.organization?.id !== fulfillment.organization.id || lot.location?.id !== fulfillment.location.id) throw new DomainError("Allocation does not match this tenant lot");
-        await sudo.query.InventoryLot.updateOne({ where: { id: lot.id }, data: { quantityAvailable: lot.quantityAvailable + allocation.quantity } });
+        await sudo.query.InventoryLot.updateOne({ where: { id: lot.id }, data: { quantityAvailable: lot.quantityAvailable + allocation.quantity, ...lot.status === "depleted" ? { status: "available" } : {} } });
         await sudo.query.InventoryMovement.createOne({ data: {
           movementType: "release",
           quantityDelta: allocation.quantity,
@@ -7721,7 +7917,7 @@ async function receiveInventoryLot(_root, args, context) {
 async function adjustInventoryLot(_root, args, context) {
   requirePermission(context, "canManageInventory");
   if (!Number.isInteger(args.targetQuantity) || args.targetQuantity < 0) throw new DomainError("Target quantity must be a non-negative integer");
-  if (!args.idempotencyKey?.trim()) throw new DomainError("Idempotency key is required");
+  if (!args.idempotencyKey?.trim()) throw new DomainError("That could not be saved. Reload the page and try again.");
   const requestFingerprint = (0, import_node_crypto10.createHash)("sha256").update(JSON.stringify({ lotId: args.lotId, targetQuantity: args.targetQuantity, reason: args.reason?.trim(), attested: args.attested })).digest("hex");
   return withDomainTransaction(context, [`inventory-idempotency:${args.idempotencyKey}`, `lot:${args.lotId}`], async (transactionContext) => {
     const sudo = transactionContext.sudo();
@@ -8178,7 +8374,7 @@ var import_node_crypto13 = require("node:crypto");
 async function intakePharmacyPrescription(_root, args, context) {
   requirePermission(context, "canManagePrescriptions");
   if (!["paper", "phone"].includes(args.source)) {
-    throw new DomainError("Bounded launch intake supports only operator-reviewed paper or phone sources; eRx, transfer conversion, and generic manual intake require their dedicated authority and evidence workflows");
+    throw new DomainError("Only paper and phone prescriptions can be entered here.");
   }
   if (!args.prescriptionNumber?.trim() || !args.items.length) throw new DomainError("Prescription number and at least one item are required");
   if (args.items.length !== 1) throw new DomainError("Enter one prescription item per prescription");
@@ -8201,7 +8397,7 @@ async function intakePharmacyPrescription(_root, args, context) {
     if (existing) {
       if (!existing.organization?.id || !existing.location?.id) throw new DomainError("Prescription replay scope is incomplete; operator reconciliation is required");
       await requireTenantMembership(transactionContext, { organizationId: existing.organization.id, locationId: existing.location.id, pharmacist: true });
-      if (!existing.intakeRequestFingerprint || existing.intakeRequestFingerprint !== requestFingerprint) throw new DomainError("Prescription number is already bound to different or legacy intake evidence; do not replay it");
+      if (!existing.intakeRequestFingerprint || existing.intakeRequestFingerprint !== requestFingerprint) throw new DomainError("That prescription number is already in use. Enter a different number.");
       return { success: true, reused: true, prescriptionId: existing.id, status: existing.status, approvalId: existing.approval?.id };
     }
     const { userId } = await requireTenantMembership(transactionContext, {
@@ -8211,7 +8407,7 @@ async function intakePharmacyPrescription(_root, args, context) {
     });
     const organization = await sudo.query.Organization.findOne({ where: { id: args.organizationId }, query: "id prescriptionFillPolicy" });
     parseFillPolicy(organization?.prescriptionFillPolicy);
-    if (!organization?.prescriptionFillPolicy?.approvalId) throw new DomainError("Fill policy requires recorded pharmacist approval before intake");
+    if (!organization?.prescriptionFillPolicy?.approvalId) throw new DomainError("Set the pharmacy's fill policy under Credential review before entering prescriptions.");
     const [products, patient, prescriber] = await Promise.all([
       sudo.query.Product.findMany({
         where: { id: { in: [...new Set(args.items.map((item) => item.productId))] } },
@@ -8230,7 +8426,7 @@ async function intakePharmacyPrescription(_root, args, context) {
     }
     const drugReferenceIds = [...new Set(products.map((product) => product.drugReference.id))];
     const drugReviews = await sudo.query.DrugReferenceReview.findMany({ where: { organization: { id: { equals: args.organizationId } }, drugReference: { id: { in: drugReferenceIds } }, status: { equals: "active" } }, take: 100, query: "id status marketingStatusSnapshot controlledScheduleSnapshot sourceName sourceVersion sourceReference reviewedAt drugReference { id }" });
-    if (drugReviews.length !== drugReferenceIds.length) throw new DomainError("Every prescription item requires drug reference review evidence");
+    if (drugReviews.length !== drugReferenceIds.length) throw new DomainError("This medication has not been reviewed yet. Record its drug reference review under Credential review.");
     for (const review of drugReviews) assertDrugReferenceEligibleForBoundedDispensing({ sourceVerified: review.status === "active", marketingStatus: review.marketingStatusSnapshot, controlledSchedule: review.controlledScheduleSnapshot, sourceName: review.sourceName, sourceVersion: review.sourceVersion, sourceReference: review.sourceReference, reviewedAt: review.reviewedAt });
     const approval = await createHumanApproval(transactionContext, {
       organizationId: args.organizationId,
@@ -8351,9 +8547,25 @@ async function createPharmacyPatient(_root, args, context) {
     return { success: true, reused: false, patientId: patient.id, patientNumber: patient.patientNumber, status: patient.status };
   });
 }
+async function setPharmacyPatientArchived(_root, args, context) {
+  requirePermission(context, "canManagePatients");
+  requirePermission(context, "canReviewPrescriptions");
+  return withDomainTransaction(context, [`patient:${args.patientId}`], async (transactionContext) => {
+    const sudo = transactionContext.sudo();
+    const patient = await sudo.query.PatientProfile.findOne({ where: { id: args.patientId }, query: "id archived organizations { id }" });
+    if (!patient?.organizations?.length) throw new DomainError("Patient not found");
+    const organizationId = patient.organizations[0].id;
+    const { userId } = await requireTenantMembership(transactionContext, { organizationId });
+    if (Boolean(patient.archived) === args.archived) return { success: true, reused: true, patientId: patient.id, status: args.archived ? "archived" : "active" };
+    const approval = await createHumanApproval(transactionContext, { organizationId, actorId: userId, actionType: "patient_record", reason: args.reason, attested: args.attested, evidence: { action: args.archived ? "archive" : "restore", patientId: patient.id } });
+    await transactionContext.prisma.patientProfile.update({ where: { id: patient.id }, data: { archived: args.archived } });
+    await recordAudit(transactionContext, { eventKey: `patient.${args.archived ? "archived" : "restored"}:${patient.id}:${approval.id}`, organizationId, actorId: userId, patientId: patient.id, eventType: args.archived ? "patient.archived" : "patient.restored", resourceType: "PatientProfile", resourceId: patient.id, metadata: { approvalId: approval.id } });
+    return { success: true, reused: false, patientId: patient.id, status: args.archived ? "archived" : "active" };
+  });
+}
 async function updatePharmacyPatientContact(_root, args, context) {
   requirePermission(context, "canManagePatients");
-  if (!args.idempotencyKey?.trim()) throw new DomainError("Idempotency key is required");
+  if (!args.idempotencyKey?.trim()) throw new DomainError("That could not be saved. Reload the page and try again.");
   if (!["phone", "sms", "email", "portal", "none"].includes(args.preferredContactMethod)) throw new DomainError("Preferred contact method is invalid");
   const requestFingerprint = digest({ patientId: args.patientId, email: args.email?.trim().toLowerCase() || "", phone: args.phone?.trim() || "", preferredContactMethod: args.preferredContactMethod, address: args.address || null, reason: args.reason?.trim(), attested: args.attested });
   return withDomainTransaction(context, [`patient:${args.patientId}`, `patient-contact:${args.idempotencyKey}`], async (transactionContext) => {
@@ -8493,7 +8705,7 @@ async function linkPharmacyPatientAccount(_root, args, context) {
 }
 async function requestPrescriptionRefill(_root, args, context) {
   if (!context.session?.itemId) throw new DomainError("Authentication required");
-  if (!args.idempotencyKey?.trim()) throw new DomainError("Idempotency key is required");
+  if (!args.idempotencyKey?.trim()) throw new DomainError("That could not be saved. Reload the page and try again.");
   return withDomainTransaction(context, [`refill-idempotency:${args.idempotencyKey}`, `prescription:${args.prescriptionId}`], async (transactionContext) => {
     const sudo = transactionContext.sudo();
     const existing = await sudo.query.RefillRequest.findOne({
@@ -8666,7 +8878,7 @@ async function resolvePrescriptionRefill(_root, args, context) {
 }
 async function requestPrescriptionTransfer(_root, args, context) {
   if (!context.session?.itemId) throw new DomainError("Authentication required");
-  if (!args.idempotencyKey?.trim()) throw new DomainError("Idempotency key is required");
+  if (!args.idempotencyKey?.trim()) throw new DomainError("That could not be saved. Reload the page and try again.");
   if (!args.consentAccepted || args.policyVersion !== TRANSFER_CONSENT.policyVersion || args.statementKey !== TRANSFER_CONSENT.statementKey) {
     throw new DomainError("Current prescription transfer consent is required");
   }
@@ -8783,18 +8995,19 @@ function recallExposureMovementWhere(lotIds) {
   return {
     lot: { id: { in: lotIds } },
     movementType: { in: ["dispense", "sale"] },
-    quantityDelta: { lt: 0 }
+    quantityDelta: { lt: 0 },
+    NOT: [{ patient: null }]
   };
 }
 function unlinkedRecallExposureCount(candidateMovementCount, linkedMovementCount) {
   if (!Number.isInteger(candidateMovementCount) || candidateMovementCount < 0 || !Number.isInteger(linkedMovementCount) || linkedMovementCount < 0) {
-    throw new Error("Recall exposure counts must be non-negative integers");
+    throw new DomainError("Recall exposure counts must be non-negative integers");
   }
   return Math.max(0, candidateMovementCount - linkedMovementCount);
 }
 function assessRecallExposureReconciliation(input) {
   const counts = [input.candidateMovementCount, input.exposureCount, input.linkedExposureCount];
-  if (counts.some((value) => !Number.isInteger(value) || value < 0)) throw new Error("Recall exposure counts must be non-negative integers");
+  if (counts.some((value) => !Number.isInteger(value) || value < 0)) throw new DomainError("Recall exposure counts must be non-negative integers");
   const linkedMovementCount = new Set(input.linkedMovementIds).size;
   return {
     linkedMovementCount,
@@ -8937,12 +9150,12 @@ async function pharmacyPrescriptionIntakeOptions(_root, _args, context) {
   requireAny(context, ["canManagePrescriptions"]);
   requirePatientPrivateData(context);
   const scope = await validatedPharmacistScope(context);
-  if (!scope.organizationIds.length) throw new DomainError("Current organization-recorded pharmacist credential review evidence is required for intake");
+  if (!scope.organizationIds.length) throw new DomainError("A pharmacist licence review must be on file for you before entering prescriptions. Ask the store administrator to record it under Credential review.");
   const sudo = context.sudo();
   const [organizations, locations, patients, prescribers, products] = await Promise.all([
     sudo.query.Organization.findMany({ where: { id: { in: scope.organizationIds } }, orderBy: { name: "asc" }, query: "id name" }),
     sudo.query.PharmacyLocation.findMany({ where: { id: { in: scope.locationIds } }, orderBy: { name: "asc" }, query: "id name timezone organization { id }" }),
-    sudo.query.PatientProfile.findMany({ where: { organizations: { some: { id: { in: scope.organizationIds } } }, status: { equals: "active" } }, orderBy: { createdAt: "desc" }, take: 200, query: "id displayName patientNumber organizations { id }" }),
+    sudo.query.PatientProfile.findMany({ where: { organizations: { some: { id: { in: scope.organizationIds } } }, status: { equals: "active" }, archived: { equals: false } }, orderBy: { createdAt: "desc" }, take: 200, query: "id displayName patientNumber organizations { id }" }),
     sudo.query.Prescriber.findMany({ where: { organization: { id: { in: scope.organizationIds } } }, orderBy: { name: "asc" }, take: 200, query: "id name verificationStatus organization { id }" }),
     sudo.query.Product.findMany({ where: { organization: { id: { in: scope.organizationIds } }, location: { id: { in: scope.locationIds } }, status: { equals: "published" }, prescriptionRequirement: { in: ["prescription_required", "pharmacist_review_required"] } }, orderBy: { title: "asc" }, take: 200, query: "id title sku organization { id } location { id }" })
   ]);
@@ -9135,10 +9348,12 @@ async function pharmacyPrescriptionWorklist(_root, args, context) {
     const stores = await context.sudo().query.Organization.findMany({ where: { id: { in: pharmacistScope.organizationIds } }, take: 100, query: "id willCallReturnDays" });
     willCallFilterWhere = willCallWhere("due", stores);
   } else if (args.willCall) throw new DomainError("Unknown will-call filter");
+  if (args.scope && args.scope !== "closed" && args.scope !== "all") throw new DomainError("Unknown prescription list filter");
+  const scopeWhere = args.scope === "all" ? {} : args.scope === "closed" ? { status: { in: ["dispensed", "fill_closed", "rejected", "cancelled"] } } : null;
   const baseWhere = {
     organization: { id: { in: pharmacistScope.organizationIds } },
     location: { id: { in: pharmacistScope.locationIds } },
-    ...willCallFilterWhere ? willCallFilterWhere : {
+    ...willCallFilterWhere ? willCallFilterWhere : scopeWhere ? scopeWhere : {
       OR: [
         { status: { in: ["draft", "pending_review", "needs_information", "approved", "ready_to_dispense", "partially_dispensed", "ready_for_pickup"] } },
         { refillRequests: { some: { status: { in: ["requested", "under_review", "prescriber_contacted"] } } } },
@@ -9152,7 +9367,7 @@ async function pharmacyPrescriptionWorklist(_root, args, context) {
       where: stableCursorWhere(baseWhere, cursor),
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       take: pageSize + 1,
-      query: 'id prescriptionNumber status source sourceVerificationStatus createdAt writtenAt patient { displayName } prescriber { name verificationStatus } location { name } items(take: 1) { medicationNameSnapshot quantityPrescribed refillsRemaining } refillRequests(where: { status: { in: ["requested", "under_review", "prescriber_contacted"] } }, take: 50) { id } transfers(where: { status: { in: ["requested", "consent_recorded", "under_review"] } }, take: 50) { id } organization { willCallReturnDays } dispensingLabels(where: { voidedAt: null, order: null }, orderBy: { dispensedAt: desc }, take: 1) { dispensedAt }'
+      query: 'id prescriptionNumber status source sourceVerificationStatus createdAt updatedAt dispensedAt writtenAt patient { displayName } prescriber { name verificationStatus } location { name } items(take: 1) { medicationNameSnapshot quantityPrescribed refillsRemaining } refillRequests(where: { status: { in: ["requested", "under_review", "prescriber_contacted"] } }, take: 50) { id } transfers(where: { status: { in: ["requested", "consent_recorded", "under_review"] } }, take: 50) { id } organization { willCallReturnDays } dispensingLabels(where: { voidedAt: null, order: null }, orderBy: { dispensedAt: desc }, take: 1) { dispensedAt }'
     })
   ]);
   const hasMore = records.length > pageSize;
@@ -9175,6 +9390,8 @@ async function pharmacyPrescriptionWorklist(_root, args, context) {
     openRefillCount: record2.refillRequests?.length || 0,
     openTransferCount: record2.transfers?.length || 0,
     readyAt: record2.status === "ready_for_pickup" ? record2.dispensingLabels?.[0]?.dispensedAt || null : null,
+    // When finished work ended: the dispense time, or the last change for a rejected, cancelled or closed fill.
+    closedAt: ["dispensed", "fill_closed", "rejected", "cancelled"].includes(record2.status) ? record2.dispensedAt || record2.updatedAt || null : null,
     willCallReturnDays: record2.organization?.willCallReturnDays ?? 10
   }));
   return { items, totalCount, hasMore, nextCursor: hasMore && pageRecords.length ? encodeStableCursor({ createdAt: pageRecords[pageRecords.length - 1].createdAt, id: pageRecords[pageRecords.length - 1].id }) : null };
@@ -9612,7 +9829,7 @@ async function pharmacyOrderQueue(_root, args, context) {
       where: stableCursorWhere(baseWhere, cursor),
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       take: pageSize + 1,
-      query: 'id orderNumber status fulfillmentMethod totalAmount currencyCode createdAt location { name } lineItemsCount lineItems(where: { prescriptionRequirementSnapshot: { not: { equals: "none" } } }, take: 1) { id } fulfillment { id status } payments(take: 1) { status }'
+      query: 'id orderNumber status fulfillmentMethod totalAmount currencyCode createdAt pickupAt location { name } lineItemsCount lineItems(where: { prescriptionRequirementSnapshot: { not: { equals: "none" } } }, take: 1) { id } fulfillment { id status } payments(take: 1) { status }'
     })
   ]);
   const hasMore = records.length > pageSize;
@@ -9625,6 +9842,7 @@ async function pharmacyOrderQueue(_root, args, context) {
     totalAmount: record2.totalAmount,
     currencyCode: record2.currencyCode,
     createdAt: record2.createdAt,
+    pickupAt: record2.pickupAt || null,
     locationName: record2.location?.name || "Unassigned",
     lineItemCount: record2.lineItemsCount || 0,
     hasPrescriptionLines: (record2.lineItems || []).length > 0,
@@ -9713,6 +9931,7 @@ function patientSafeProjection(record2) {
     id: record2.id,
     patientNumber: record2.patientNumber,
     displayName: record2.displayName,
+    archived: Boolean(record2.archived),
     status: record2.status,
     preferredContactMethod: record2.preferredContactMethod,
     identityVerificationStatus: record2.identityVerificationStatus,
@@ -9798,15 +10017,15 @@ async function pharmacyPatientPortal(_root, _args, context) {
     }))
   };
 }
-async function pharmacyPatientDirectory(_root, _args, context) {
+async function pharmacyPatientDirectory(_root, args, context) {
   requireAny(context, ["canManagePatients", "canManagePrescriptions"]);
   requirePatientPrivateData(context);
   const scope = await tenantScope(context);
   const records = await context.sudo().query.PatientProfile.findMany({
-    where: { organizations: { some: { id: { in: scope.organizationIds } } } },
+    where: { organizations: { some: { id: { in: scope.organizationIds } } }, archived: { equals: Boolean(args?.archived) } },
     orderBy: { createdAt: "desc" },
     take: 100,
-    query: "id patientNumber displayName status preferredContactMethod identityVerificationStatus identityReference identityVerifiedAt organizations { name } consents(orderBy: { grantedAt: desc }) { accepted grantedAt revokedAt } allergies(orderBy: { recordedAt: desc }, take: 100) { id allergen reaction severity status source recordedAt } medications(orderBy: { recordedAt: desc }, take: 100) { id medicationName directions status source recordedAt } prescriptionsCount"
+    query: "id patientNumber displayName archived status preferredContactMethod identityVerificationStatus identityReference identityVerifiedAt organizations { name } consents(orderBy: { grantedAt: desc }) { accepted grantedAt revokedAt } allergies(orderBy: { recordedAt: desc }, take: 100) { id allergen reaction severity status source recordedAt } medications(orderBy: { recordedAt: desc }, take: 100) { id medicationName directions status source recordedAt } prescriptionsCount"
   });
   return records.map(patientSafeProjection);
 }
@@ -9816,7 +10035,7 @@ async function pharmacyPatientSafeView(_root, args, context) {
   const scope = await tenantScope(context);
   const patient = await context.sudo().query.PatientProfile.findOne({
     where: { id: args.patientId },
-    query: "id patientNumber displayName status email phone address preferredContactMethod identityVerificationStatus identityReference identityVerifiedAt organizations { id name } consents(orderBy: { grantedAt: desc }) { accepted grantedAt revokedAt } allergies(orderBy: { recordedAt: desc }, take: 100) { id allergen reaction severity status source recordedAt } medications(orderBy: { recordedAt: desc }, take: 100) { id medicationName directions status source recordedAt } prescriptionsCount"
+    query: "id patientNumber displayName archived status email phone address preferredContactMethod identityVerificationStatus identityReference identityVerifiedAt organizations { id name } consents(orderBy: { grantedAt: desc }) { accepted grantedAt revokedAt } allergies(orderBy: { recordedAt: desc }, take: 100) { id allergen reaction severity status source recordedAt } medications(orderBy: { recordedAt: desc }, take: 100) { id medicationName directions status source recordedAt } prescriptionsCount"
   });
   if (!patient || !patient.organizations?.some((organization) => scope.organizationIds.includes(organization.id))) throw new DomainError("Patient not found");
   return { ...patientSafeProjection(patient), email: patient.email || null, phone: patient.phone || null, address: patient.address || null };
@@ -10042,7 +10261,7 @@ async function reconcilePharmacyPaymentSession(_root, args, context) {
   if (!permissions.canManagePayments({ session: context.session })) throw new DomainError("Permission required: canManagePayments");
   const session = await context.sudo().query.PaymentSession.findOne({
     where: { id: args.paymentSessionId },
-    query: `id status reconciliationStatus reconciliationAttempts externalPaymentId amount currencyCode data cart { id status organization { id } location { id } order { id } } provider { ${PAYMENT_PROVIDER_ADAPTER_FIELDS} }`
+    query: `id status isSelected reconciliationStatus reconciliationAttempts externalPaymentId amount currencyCode data cart { id status organization { id } location { id } order { id } } provider { ${PAYMENT_PROVIDER_ADAPTER_FIELDS} }`
   });
   if (!session?.cart || !session.provider || !session.externalPaymentId) throw new DomainError("Payment session not found");
   const { userId } = await requireTenantMembership(context, { organizationId: session.cart.organization.id, locationId: session.cart.location.id });
@@ -10052,11 +10271,20 @@ async function reconcilePharmacyPaymentSession(_root, args, context) {
       return { success: true, status: "ordered", paymentSessionId: session.id };
     });
   }
-  if (session.reconciliationStatus === "compensation_pending") {
-    const compensation = await refundPayment({ provider: session.provider, paymentId: session.externalPaymentId, amount: session.amount, currency: session.currencyCode, idempotencyKey: `checkout-compensation:${session.id}` });
+  let compensate = session.reconciliationStatus === "compensation_pending";
+  let refundAmount = session.amount;
+  if (!compensate && !session.cart.order?.id && !["captured", "compensated", "refunded"].includes(session.status)) {
+    const providerStatus2 = await getPaymentStatus({ provider: session.provider, paymentId: session.externalPaymentId });
+    const settled2 = ["captured", "succeeded"].includes(providerStatus2?.status);
+    const chargedAmount = Number(providerStatus2?.amount);
+    compensate = settled2 && Number.isSafeInteger(chargedAmount) && chargedAmount > 0 && (!session.isSelected || session.cart.status !== "active" || chargedAmount !== session.amount);
+    if (compensate) refundAmount = chargedAmount;
+  }
+  if (compensate) {
+    const compensation = await refundPayment({ provider: session.provider, paymentId: session.externalPaymentId, amount: refundAmount, currency: session.currencyCode, idempotencyKey: `checkout-compensation:${session.id}` });
     if (!["refunded", "succeeded"].includes(compensation?.status)) throw new DomainError("Payment compensation is still pending");
     return withDomainTransaction(context, [`payment-session:${session.id}`], async (transactionContext) => {
-      await transactionContext.sudo().query.PaymentSession.updateOne({ where: { id: session.id }, data: { status: "compensated", reconciliationStatus: "compensated", reconciliationAttempts: session.reconciliationAttempts + 1, lastReconciledAt: (/* @__PURE__ */ new Date()).toISOString(), failureReason: null, data: { ...session.data || {}, compensation } } });
+      await transactionContext.sudo().query.PaymentSession.updateOne({ where: { id: session.id }, data: { status: "compensated", reconciliationStatus: "compensated", isSelected: false, reconciliationAttempts: session.reconciliationAttempts + 1, lastReconciledAt: (/* @__PURE__ */ new Date()).toISOString(), failureReason: null, data: { ...session.data || {}, compensation } } });
       await recordAudit(transactionContext, {
         eventKey: `payment.compensated:${session.id}`,
         organizationId: session.cart.organization.id,
@@ -10098,9 +10326,9 @@ var SAFETY_QUERY = `
 `;
 async function assertPrescriptionSafetyEvidence(context, prescription, fillSpecific = false) {
   if (prescription.patient?.identityVerificationStatus !== "confirmed" || !prescription.patient?.identityReference?.trim() || !prescription.patient?.identityVerifiedAt || !prescription.patient?.identityVerifiedBy?.id) {
-    throw new DomainError("Current operator-recorded patient identity evidence is required");
+    throw new DomainError("Check the patient's ID and record it on the patient page first.");
   }
-  if (!prescription.patient.allergies?.length || !prescription.patient.medications?.length) throw new DomainError("Explicit allergy and medication history evidence is required for this fill");
+  if (!prescription.patient.allergies?.length || !prescription.patient.medications?.length) throw new DomainError("Record the patient's allergies and current medications first (or record that there are none).");
   const fillNumbers = prescription.items.map((item) => currentFillNumber(item));
   const fillNumber = Math.max(...fillNumbers);
   if (!fillNumbers.length || fillNumbers.some((value) => value !== fillNumber)) throw new DomainError("Prescription items are not aligned to one fill review");
@@ -10109,7 +10337,7 @@ async function assertPrescriptionSafetyEvidence(context, prescription, fillSpeci
   if (fillSpecific && prescription.items.some((item) => item.fillLineage === FILL_LINEAGE)) {
     const fills = await fillStore(context).PrescriptionFill.findMany({ where: { prescription: { id: { equals: prescription.id } }, openKey: { not: { equals: null } } }, take: 2, query: FILL_QUERY });
     const fill = fills[0], evidence = review?.evidenceSnapshot;
-    if (fills.length !== 1 || !fill || evidence?.fillId !== fill.id || evidence.itemVersion !== fill.itemVersion || evidence.authorityVersion !== fill.authorityVersion || new Date(review.reviewedAt).getTime() < new Date(fill.createdAt).getTime()) throw new DomainError("A versioned human safety review for this exact fill reservation is required");
+    if (fills.length !== 1 || !fill || evidence?.fillId !== fill.id || evidence.itemVersion !== fill.itemVersion || evidence.authorityVersion !== fill.authorityVersion || new Date(review.reviewedAt).getTime() < new Date(fill.createdAt).getTime()) throw new DomainError("Save a clinical safety review for this reserved fill first.");
   }
   assertCurrentHumanSafetyReview(review, fillNumber, latestPatientChange);
   const drugReferenceIds = [...new Set(prescription.items.map((item) => item.drugReference?.id).filter(Boolean))];
@@ -10118,10 +10346,10 @@ async function assertPrescriptionSafetyEvidence(context, prescription, fillSpeci
     take: 100,
     query: "id status marketingStatusSnapshot controlledScheduleSnapshot sourceName sourceVersion sourceReference reviewedAt"
   });
-  if (!drugReferenceIds.length || drugReviews.length !== drugReferenceIds.length) throw new DomainError("Current drug reference review evidence is required");
+  if (!drugReferenceIds.length || drugReviews.length !== drugReferenceIds.length) throw new DomainError("This medication has not been reviewed yet. Record its drug reference review under Credential review.");
   for (const drugReview of drugReviews) {
     assertDrugReferenceEligibleForBoundedDispensing({ sourceVerified: drugReview.status === "active", marketingStatus: drugReview.marketingStatusSnapshot, controlledSchedule: drugReview.controlledScheduleSnapshot, sourceName: drugReview.sourceName, sourceVersion: drugReview.sourceVersion, sourceReference: drugReview.sourceReference, reviewedAt: drugReview.reviewedAt });
-    if (new Date(drugReview.reviewedAt).getTime() > new Date(review.reviewedAt).getTime()) throw new DomainError("Drug reference evidence changed after the clinical safety review");
+    if (new Date(drugReview.reviewedAt).getTime() > new Date(review.reviewedAt).getTime()) throw new DomainError("The medication's details changed after the safety review. Do the safety review again.");
   }
   return review;
 }
@@ -10335,10 +10563,10 @@ async function recordPrescriptionDispensing(_root, args, context) {
   requirePermission(context, "canDispenseMedications");
   const hold = args.hold === true;
   if (!Number.isInteger(args.quantity) || args.quantity < 1) throw new DomainError("Dispensed quantity must be a positive integer");
-  if (!args.idempotencyKey?.trim()) throw new DomainError("Idempotency key is required");
+  if (!args.idempotencyKey?.trim()) throw new DomainError("That could not be saved. Reload the page and try again.");
   if (!["offered_accepted", "offered_declined"].includes(args.counselingOutcome)) throw new DomainError("Counseling offer outcome must be recorded");
   const auxiliaryWarnings = [...new Set((args.auxiliaryWarnings || []).map((value) => value.trim()).filter(Boolean))];
-  if (!auxiliaryWarnings.length || auxiliaryWarnings.length > 20 || auxiliaryWarnings.some((value) => value.length > 200)) throw new DomainError("Auxiliary warning evidence is invalid");
+  if (!auxiliaryWarnings.length || auxiliaryWarnings.length > 20 || auxiliaryWarnings.some((value) => value.length > 200)) throw new DomainError("One of the label warnings is not valid. Check the wording and try again.");
   const result = await recordDispensingInTransaction(args, auxiliaryWarnings, hold, context);
   if (hold && args.fillId && result?.status === "ready_for_pickup") await notifyPrescriptionReady(context, { prescriptionId: args.prescriptionId, fillId: args.fillId });
   return result;
@@ -10437,7 +10665,9 @@ async function recordDispensingInTransaction(args, auxiliaryWarnings, hold, cont
       query: "id lotNumber status expirationDate quantityAvailable quantityQuarantined coldChainRequired coldChainEvidenceComplete recalls { status } product { id } location { id timezone }"
     });
     if (!lot || lot.location.id !== prescription.location.id || lot.product.id !== item.product?.id) throw new DomainError("Inventory lot does not match this prescription item and location");
-    if (!isLotEligible(lot) || lot.quantityAvailable - lot.quantityQuarantined < args.quantity) throw new DomainError("Inventory lot is not eligible for dispensing");
+    if (!isLotEligible(lot)) throw new DomainError(`Lot ${lot.lotNumber} cannot be dispensed from: it is expired, recalled, on hold, or missing its cold-chain record.`);
+    const onHand = lot.quantityAvailable - lot.quantityQuarantined;
+    if (onHand < args.quantity) throw new DomainError(`Lot ${lot.lotNumber} has only ${onHand} on hand; this fill needs ${args.quantity}. Receive more stock first, or release this fill.`);
     const approval = await createHumanApproval(transactionContext, {
       organizationId: prescription.organization.id,
       locationId: prescription.location.id,
@@ -10566,7 +10796,7 @@ async function loadWillCallEvidence(tx, fill) {
   const [label] = await sudo.query.DispensingLabel.findMany({ where: { fill: { id: { equals: fill.id } }, voidedAt: { equals: null } }, take: 1, query: "id labelNumber dispensedAt" });
   const [filled] = await fillStore(tx).PrescriptionFillEvent.findMany({ where: { fill: { id: { equals: fill.id } }, action: { equals: "filled" } }, orderBy: [{ createdAt: "desc" }], take: 1, query: "id evidence" });
   const movementId = filled?.evidence?.movementId;
-  const movement = movementId ? await sudo.query.InventoryMovement.findOne({ where: { id: movementId }, query: "id movementType quantityDelta lot { id lotNumber expirationDate status quantityAvailable } product { id }" }) : null;
+  const movement = movementId ? await sudo.query.InventoryMovement.findOne({ where: { id: movementId }, query: "id movementType quantityDelta lot { id lotNumber expirationDate status quantityAvailable recalls { status } location { timezone } } product { id }" }) : null;
   if (!label || !movement || movement.movementType !== "dispense" || -movement.quantityDelta !== fill.quantityDispensed) throw new DomainError("Will-call label and stock evidence require reconciliation");
   return { label, movement, lot: movement.lot };
 }
@@ -10577,7 +10807,7 @@ function willCallAmountDue(fill) {
 }
 async function openPrescriptionPickupCardPayment(_root, args, context) {
   requirePermission(context, "canDispenseMedications");
-  if (!args.idempotencyKey?.trim()) throw new DomainError("Idempotency key is required");
+  if (!args.idempotencyKey?.trim()) throw new DomainError("That could not be saved. Reload the page and try again.");
   const sudo = context.sudo();
   const prescription = await sudo.query.Prescription.findOne({ where: { id: args.prescriptionId }, query: "id status organization { id } location { id }" });
   if (!prescription) throw new DomainError("Prescription not found");
@@ -10590,7 +10820,7 @@ async function openPrescriptionPickupCardPayment(_root, args, context) {
 }
 async function pickupPrescriptionFill(_root, args, context) {
   requirePermission(context, "canDispenseMedications");
-  if (!args.idempotencyKey?.trim()) throw new DomainError("Idempotency key is required");
+  if (!args.idempotencyKey?.trim()) throw new DomainError("That could not be saved. Reload the page and try again.");
   if (args.tenderMethod && !["cash", "card"].includes(args.tenderMethod)) throw new DomainError("Tender must be cash or card");
   let card = null;
   if (args.tenderMethod === "card") {
@@ -10632,6 +10862,7 @@ async function recordWillCallPickup(args, context, card) {
     if (prescription.status !== "ready_for_pickup") throw new DomainError("Prescription is not waiting for pickup");
     if (prescription.organization.cashSalesEnabled !== true || !prescription.organization.cashTaxPolicyReference?.trim() || !prescription.organization.cashPolicyReviewedAt) throw new DomainError("Operator-attested cash and tax policy must be configured before pickup");
     const { label, lot } = await loadWillCallEvidence(tx, fill);
+    if (!lotSafeToHandOver(lot)) throw new DomainError("This fill came from a recalled, quarantined or expired lot and cannot be handed over");
     const { subtotalAmount, taxAmount, totalAmount, currencyCode } = willCallAmountDue(fill);
     if (card) assertCounterCardCovers(card, totalAmount, currencyCode);
     const tender = card ? { cashReceivedAmount: totalAmount, changeDueAmount: 0 } : assertCashTender(totalAmount, args.cashReceivedAmount);
@@ -10681,7 +10912,7 @@ async function recordWillCallPickup(args, context, card) {
 }
 async function returnPrescriptionFillToStock(_root, args, context) {
   await currentFillPermission(context, "canReviewPrescriptions");
-  if (!args.idempotencyKey?.trim()) throw new DomainError("Idempotency key is required");
+  if (!args.idempotencyKey?.trim()) throw new DomainError("That could not be saved. Reload the page and try again.");
   return withDomainTransaction(context, [`prescription:${args.prescriptionId}`, `fill:${args.fillId}`, `fill-command:${args.idempotencyKey}`], async (tx) => {
     const sudo = tx.sudo(), q = fillStore(tx);
     const p2 = await loadFillPrescription(tx, args.prescriptionId);
@@ -10830,7 +11061,7 @@ async function recordTemperatureExcursion(_root, args, context) {
 }
 async function resolveTemperatureExcursion(_root, args, context) {
   requirePermission(context, "canManageInventory");
-  if (!args.idempotencyKey?.trim()) throw new DomainError("Idempotency key is required");
+  if (!args.idempotencyKey?.trim()) throw new DomainError("That could not be saved. Reload the page and try again.");
   const candidate = await context.sudo().query.TemperatureExcursion.findOne({ where: { id: args.excursionId }, query: "id lot { id }" });
   if (!candidate?.lot?.id) throw new DomainError("Temperature excursion not found");
   return withDomainTransaction(context, [`excursion:${args.excursionId}`, `lot:${candidate.lot.id}`, `excursion-disposition:${args.idempotencyKey}`], async (transactionContext) => {
@@ -11330,9 +11561,9 @@ var seed_default = {
   drugReferences: [
     {
       ndc11: "99999050001",
-      proprietaryName: "Amoxicillin (sample)",
+      proprietaryName: "Amoxicillin",
       genericName: "amoxicillin",
-      labelerName: "Sample labeler",
+      labelerName: "Generic",
       dosageForm: "capsule",
       route: "oral",
       strength: "500 mg"
@@ -11809,7 +12040,9 @@ function checkoutReplay(cart, idempotencyKey, guestToken) {
   };
 }
 async function submitPharmacyOrder(_root, args, context) {
-  const input = args.input;
+  return placePharmacyOrder(args.input, context, false);
+}
+async function placePharmacyOrder(input, context, trusted2) {
   if (!["pickup", "delivery", "pos"].includes(input.fulfillmentMethod)) throw new DomainError("Fulfillment method is invalid");
   requireCheckoutConsent(input);
   const idempotencyKey = input.idempotencyKey?.trim();
@@ -11818,16 +12051,10 @@ async function submitPharmacyOrder(_root, args, context) {
   const customerName = input.customerName?.trim().replace(/\s+/g, " ") || "";
   if (customerName.length > 120 || !customerName && input.fulfillmentMethod !== "pos") throw new DomainError(input.fulfillmentMethod === "delivery" ? "Enter the name for delivery" : "Enter the name for pickup");
   const shippingAddress = input.fulfillmentMethod === "delivery" ? input.shippingAddress || null : null;
-  let pickupAt;
-  if (input.pickupAt) {
-    const requested = new Date(input.pickupAt);
-    if (input.fulfillmentMethod !== "pickup" || Number.isNaN(requested.getTime())) throw new DomainError("A pickup time is only accepted for pickup orders");
-    if (requested.getTime() < Date.now() - 5 * 6e4 || requested.getTime() > Date.now() + 14 * 864e5) throw new DomainError("Pickup time must be within the next 14 days");
-    pickupAt = requested.toISOString();
-  }
+  if (input.pickupAt && (input.fulfillmentMethod !== "pickup" || Number.isNaN(new Date(input.pickupAt).getTime()))) throw new DomainError("A pickup time is only accepted for pickup orders");
   if (input.deliveryWindow && (input.fulfillmentMethod !== "delivery" || input.deliveryWindow.trim().length > 120)) throw new DomainError("A delivery window is only accepted for delivery orders");
   if (input.fulfillmentMethod === "delivery" && !shippingAddress) throw new DomainError("A delivery address is required");
-  const cart = await loadAndAssertCartAccess(context, input.cartId, input.guestToken, { allowSubmitted: true, allowExpired: true });
+  const cart = await loadAndAssertCartAccess(context, input.cartId, input.guestToken, { allowSubmitted: true, allowExpired: true, trusted: trusted2 });
   const replayToken = context.session?.itemId ? null : createGuestOrderToken(cart.id, idempotencyKey);
   if (cart.status === "submitted") return checkoutReplay(cart, idempotencyKey, replayToken);
   if (input.fulfillmentMethod === "pos") {
@@ -11841,6 +12068,7 @@ async function submitPharmacyOrder(_root, args, context) {
   const paymentSession = cart.paymentSessions.find((session) => session.id === input.paymentSessionId);
   if (!paymentSession?.isSelected || !paymentSession.provider?.isInstalled) throw new DomainError("Selected payment session not found for this cart");
   if (paymentSession.amount !== cart.totalAmount) throw new DomainError("Payment amount does not match cart total");
+  if (SPENT_PAYMENT_SESSION_STATUSES.includes(paymentSession.status)) throw new DomainError("This payment was refunded. Start payment again.");
   const paymentId = paymentSession.externalPaymentId || paymentSession.data?.paymentIntentId || paymentSession.data?.orderId;
   if (!paymentId) throw new DomainError("Payment session is missing provider payment id");
   const provider = await context.sudo().query.PaymentProvider.findOne({ where: { id: paymentSession.provider.id }, query: PAYMENT_PROVIDER_ADAPTER_FIELDS });
@@ -11850,6 +12078,20 @@ async function submitPharmacyOrder(_root, args, context) {
   const paymentStatus = manualTender ? { status: "pending" } : await getPaymentStatus({ provider, paymentId });
   if (!manualTender && !["captured", "succeeded"].includes(paymentStatus.status)) throw new DomainError(`Payment is not settled: ${paymentStatus.status || "unknown"}`);
   const completingSettledPayment = !manualTender;
+  let pickupAt;
+  if (input.fulfillmentMethod === "pickup") {
+    const location = await context.sudo().query.PharmacyLocation.findOne({ where: { id: cart.location.id }, query: "timezone hours" });
+    const hours = normalizeWeeklyHours(location?.hours);
+    const requested = input.pickupAt ? new Date(input.pickupAt) : null;
+    if (!hours) {
+      if (requested && requested.getTime() > Date.now() - 5 * 6e4 && requested.getTime() < Date.now() + 14 * 864e5) pickupAt = requested.toISOString();
+    } else {
+      const checked = checkPickupTime(hours.pharmacy, location?.timezone, hours.closedDates ?? [], input.pickupAt || null);
+      if (checked.ok) pickupAt = checked.pickupAt?.toISOString();
+      else if (manualTender && !trusted2) throw new DomainError(checked.message);
+      else pickupAt = requested && requested.getTime() > Date.now() ? requested.toISOString() : checkPickupTime(hours.pharmacy, location?.timezone, hours.closedDates ?? [], null).pickupAt?.toISOString();
+    }
+  }
   if (manualTender && isCartExpired(cart)) throw new DomainError("Cart has expired");
   await withDomainTransaction(context, [`payment-session:${paymentSession.id}`], async (transactionContext) => {
     await transactionContext.sudo().query.PaymentSession.updateOne({
@@ -11864,6 +12106,7 @@ async function submitPharmacyOrder(_root, args, context) {
       }
     });
   });
+  if (!manualTender && Number(paymentStatus.amount) !== paymentSession.amount) throw new DomainError("Charged amount does not match the order total; the payment is listed for staff to refund");
   const productIds = [...new Set(cart.items.map((item) => item.product.id))];
   try {
     return await withDomainTransaction(context, [`cart:${cart.id}`, ...productIds.map((id) => `product:${id}`)], async (transactionContext) => {
@@ -11873,7 +12116,7 @@ async function submitPharmacyOrder(_root, args, context) {
         query: "id"
       });
       await acquireTransactionLocks(transactionContext, transactionLots.map((lot) => `lot:${lot.id}`));
-      const accessCart = await loadAndAssertCartAccess(transactionContext, input.cartId, input.guestToken, { allowSubmitted: true, allowExpired: completingSettledPayment });
+      const accessCart = await loadAndAssertCartAccess(transactionContext, input.cartId, input.guestToken, { allowSubmitted: true, allowExpired: completingSettledPayment, trusted: trusted2 });
       if (accessCart.status === "submitted") return checkoutReplay(accessCart, idempotencyKey, replayToken);
       const current = await sudo.query.Cart.findOne({
         where: { id: cart.id },
@@ -12338,6 +12581,7 @@ function extendGraphqlSchema(baseSchema) {
         openRefillCount: Int
         openTransferCount: Int
         readyAt: String
+        closedAt: String
         willCallReturnDays: Int!
       }
       type PharmacyPrescriptionWorklist { items: [PharmacyPrescriptionQueueItem!]!, totalCount: Int!, hasMore: Boolean!, nextCursor: String }
@@ -12537,6 +12781,7 @@ function extendGraphqlSchema(baseSchema) {
         totalAmount: Int!
         currencyCode: String!
         createdAt: String!
+        pickupAt: String
         locationName: String!
         lineItemCount: Int!
         hasPrescriptionLines: Boolean!
@@ -12639,6 +12884,7 @@ function extendGraphqlSchema(baseSchema) {
         id: ID!
         patientNumber: String!
         displayName: String!
+        archived: Boolean!
         status: String!
         email: String
         phone: String
@@ -12837,7 +13083,7 @@ function extendGraphqlSchema(baseSchema) {
         pharmacyPosCashReceipt(idempotencyKey: String!): PharmacyPosCashOrderResult
         pharmacyPrescriberDirectory: [PharmacyPrescriberDirectoryItem!]!
         pharmacyPrescriptionQueue: [PharmacyPrescriptionQueueItem!]!
-        pharmacyPrescriptionWorklist(first: Int, after: String, willCall: String): PharmacyPrescriptionWorklist!
+        pharmacyPrescriptionWorklist(first: Int, after: String, willCall: String, scope: String): PharmacyPrescriptionWorklist!
         pharmacyPrescriptionTask(prescriptionId: ID!): PharmacyPrescriptionTask!
         pharmacyInventoryQueue(first: Int, after: String, locationId: ID, status: String): PharmacyInventoryWorklist!
         pharmacyInventoryLotTask(lotId: ID!): PharmacyInventoryLotTask!
@@ -12848,7 +13094,7 @@ function extendGraphqlSchema(baseSchema) {
         pharmacyOrderQueue(first: Int, after: String, status: String, fulfillmentMethod: String): PharmacyOrderWorklist!
         pharmacyOrderTask(orderId: ID!): PharmacyOrderTask!
         pharmacyPatientAccountCandidates(patientId: ID!): [PharmacyTaskOption!]!
-        pharmacyPatientDirectory: [PatientSafeProjection!]!
+        pharmacyPatientDirectory(archived: Boolean): [PatientSafeProjection!]!
         pharmacyPatientPortal: PharmacyPatientPortal!
         pharmacyPatientSafeView(patientId: ID!): PatientSafeProjection!
         pharmacyIntegrationStatus: [PharmacyIntegrationStatus!]!
@@ -12867,7 +13113,7 @@ function extendGraphqlSchema(baseSchema) {
         addPharmacyCartItem(cartId: ID!, productId: ID!, quantity: Int!, guestToken: String): PharmacyCart!
         updatePharmacyCartItem(cartItemId: ID!, quantity: Int!, guestToken: String): PharmacyCart!
         removePharmacyCartItem(cartItemId: ID!, guestToken: String): PharmacyCart!
-        initiatePharmacyPaymentSession(cartId: ID!, providerCode: String!, guestToken: String): PharmacyPaymentSessionResult!
+        initiatePharmacyPaymentSession(cartId: ID!, providerCode: String!, guestToken: String, checkout: JSON): PharmacyPaymentSessionResult!
         submitPharmacyOrder(input: SubmitPharmacyOrderInput!): SubmitPharmacyOrderResult!
         refundPharmacyPayment(paymentId: ID!, reason: String!, attested: Boolean!): PharmacyRefundResult!
         refundPharmacyCashPayment(paymentId: ID!, cashReturnedAmount: Int!, idempotencyKey: String!, reason: String!, attested: Boolean!): PharmacyRefundResult!
@@ -12890,6 +13136,7 @@ function extendGraphqlSchema(baseSchema) {
         pickupPrescriptionFill(prescriptionId: ID!, fillId: ID!, expectedFillVersion: Int!, cashReceivedAmount: Int!, idempotencyKey: String!, reason: String!, attested: Boolean!, tenderMethod: String, paymentIntentId: String): PharmacyPrescriptionActionResult!
         returnPrescriptionFillToStock(prescriptionId: ID!, fillId: ID!, expectedFillVersion: Int!, cause: String!, idempotencyKey: String!, reason: String!, attested: Boolean!): PharmacyFillCommandResult!
         createPharmacyPatient(organizationId: ID!, patientNumber: String!, firstName: String!, lastName: String!, dateOfBirth: String!, email: String, phone: String, preferredContactMethod: String!, address: JSON, identityMethod: String!, identityReference: String!, reason: String!, attested: Boolean!): PharmacyPatientRecordResult!
+        setPharmacyPatientArchived(patientId: ID!, archived: Boolean!, reason: String!, attested: Boolean!): PharmacyPatientRecordResult!
         updatePharmacyPatientContact(patientId: ID!, email: String, phone: String, preferredContactMethod: String!, address: JSON, idempotencyKey: String!, reason: String!, attested: Boolean!): PharmacyPatientRecordResult!
         recordPharmacyPatientAllergy(patientId: ID!, allergen: String!, reaction: String!, severity: String!, source: String!, sourceReference: String!, idempotencyKey: String!, reason: String!, attested: Boolean!): PharmacyPatientHistoryResult!
         recordPharmacyPatientMedication(patientId: ID!, medicationName: String!, directions: String, source: String!, sourceReference: String!, idempotencyKey: String!, reason: String!, attested: Boolean!): PharmacyPatientHistoryResult!
@@ -13003,6 +13250,7 @@ function extendGraphqlSchema(baseSchema) {
         pickupPrescriptionFill,
         returnPrescriptionFillToStock,
         createPharmacyPatient,
+        setPharmacyPatientArchived,
         updatePharmacyPatientContact,
         recordPharmacyPatientAllergy,
         recordPharmacyPatientMedication,
@@ -13035,7 +13283,7 @@ function extendGraphqlSchema(baseSchema) {
 }
 
 // features/keystone/database-url.ts
-var POOL_SIZES = { web: 15, worker: 5 };
+var POOL_SIZES = { web: 5, worker: 2 };
 var OVERRIDE_ENV = {
   web: "DATABASE_CONNECTION_LIMIT",
   worker: "DATABASE_CONNECTION_LIMIT_WORKER"
@@ -13048,9 +13296,15 @@ function pooledDatabaseUrl(url, role = "web") {
   } catch {
     return url;
   }
-  if (parsed.searchParams.has("connection_limit")) return url;
+  if (!parsed.searchParams.has("statement_cache_size")) parsed.searchParams.set("statement_cache_size", "0");
+  let options = parsed.searchParams.get("options") ?? "";
+  if (!/\bjit\s*=/.test(options)) options = `${options} -c jit=off`.trim();
+  if (!/\bidle_session_timeout\s*=/.test(options)) options = `${options} -c idle_session_timeout=60000`.trim();
+  parsed.searchParams.set("options", options);
+  if (!parsed.searchParams.has("max_idle_connection_lifetime")) parsed.searchParams.set("max_idle_connection_lifetime", "30");
+  if (!parsed.searchParams.has("pool_timeout")) parsed.searchParams.set("pool_timeout", "20");
   const override = Number(process.env[OVERRIDE_ENV[role]]);
-  parsed.searchParams.set("connection_limit", String(Number.isInteger(override) && override > 0 ? override : POOL_SIZES[role]));
+  if (!parsed.searchParams.has("connection_limit")) parsed.searchParams.set("connection_limit", String(Number.isInteger(override) && override > 0 ? override : POOL_SIZES[role]));
   return parsed.toString();
 }
 
@@ -13241,6 +13495,45 @@ function secureFilterAccess(config2) {
   };
 }
 
+// features/keystone/security/admin-ui.ts
+var PATIENT_ROW_RULES = /* @__PURE__ */ new Set([
+  rules.canReadPatients,
+  rules.canReadPatientChildren,
+  rules.canReadLocationScopedPatientChildren
+]);
+var PRESCRIPTION_ROW_RULES = /* @__PURE__ */ new Set([
+  rules.canReadPrescriptionRecords,
+  rules.canReadPrescriptionChildren
+]);
+function operationRule(access, operation) {
+  if (typeof access === "function") return access;
+  const rule = access?.operation;
+  if (typeof rule === "function") return rule;
+  return typeof rule?.[operation] === "function" ? rule[operation] : void 0;
+}
+function secureAdminUi(lists) {
+  return Object.fromEntries(Object.entries(lists).map(([listKey, list45]) => {
+    const ui = list45.ui ?? {};
+    const query = operationRule(list45.access, "query");
+    const create = operationRule(list45.access, "create");
+    const filter = typeof list45.access === "object" && typeof list45.access?.filter?.query === "function" ? list45.access.filter.query : void 0;
+    const next = { ...ui };
+    if (ui.isHidden === void 0) {
+      next.isHidden = async (args) => {
+        const call = { ...args, listKey, operation: "query" };
+        if (query && !await query(call)) return true;
+        if (filter && PATIENT_ROW_RULES.has(filter)) return !canReadPrivatePatientRecords({ session: args.session });
+        if (filter && PRESCRIPTION_ROW_RULES.has(filter)) return !canReadPrivatePrescriptionRecords({ session: args.session });
+        return Boolean(filter && await filter(call) === false);
+      };
+    }
+    if (ui.hideCreate === void 0 && create) {
+      next.hideCreate = async (args) => !await create({ ...args, listKey, operation: "create" });
+    }
+    return [listKey, { ...list45, ui: next }];
+  }));
+}
+
 // features/keystone/index.ts
 function requiredEnv(name) {
   const value = process.env[name];
@@ -13383,7 +13676,7 @@ var { withAuth } = (0, import_auth.createAuth)({
 });
 var keystone_default = secureFilterAccess(withAuth((0, import_core45.config)({
   db: { provider: "postgresql", url: pooledDatabaseUrl(databaseURL), extendPrismaClient: throwKeystonePrismaErrors },
-  lists: models,
+  lists: secureAdminUi(models),
   storage: {
     my_images: {
       kind: "s3",

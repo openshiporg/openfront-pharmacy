@@ -12,6 +12,8 @@ import { acquireTransactionLocks, withDomainTransaction } from './lib/transactio
 import { isManualPaymentProvider, PAYMENT_PROVIDER_ADAPTER_FIELDS, SPENT_PAYMENT_SESSION_STATUSES } from './paymentOperations'
 import { DomainError } from './lib/errors'
 import { productPhotoSnapshot } from '../lib/product-photo'
+import { normalizeWeeklyHours } from '../../pharmacy/hours'
+import { checkPickupTime, defaultPickupTime } from '../../pharmacy/pickup-slots'
 
 export const CHECKOUT_CONSENT = {
   policyVersion: '2026-07-18',
@@ -94,15 +96,7 @@ async function placePharmacyOrder(input: CheckoutInput, context: Context, truste
   const customerName = input.customerName?.trim().replace(/\s+/g, ' ') || ''
   if (customerName.length > 120 || (!customerName && input.fulfillmentMethod !== 'pos')) throw new DomainError(input.fulfillmentMethod === 'delivery' ? 'Enter the name for delivery' : 'Enter the name for pickup')
   const shippingAddress = input.fulfillmentMethod === 'delivery' ? input.shippingAddress || null : null
-  // A requested pickup time is a real instant in the near future, for pickup orders only; anything else would be
-  // stored on the order and shown to staff and the customer as the promised pickup.
-  let pickupAt: string | undefined
-  if (input.pickupAt) {
-    const requested = new Date(input.pickupAt)
-    if (input.fulfillmentMethod !== 'pickup' || Number.isNaN(requested.getTime())) throw new DomainError('A pickup time is only accepted for pickup orders')
-    if (requested.getTime() < Date.now() - 5 * 60_000 || requested.getTime() > Date.now() + 14 * 86_400_000) throw new DomainError('Pickup time must be within the next 14 days')
-    pickupAt = requested.toISOString()
-  }
+  if (input.pickupAt && (input.fulfillmentMethod !== 'pickup' || Number.isNaN(new Date(input.pickupAt).getTime()))) throw new DomainError('A pickup time is only accepted for pickup orders')
   if (input.deliveryWindow && (input.fulfillmentMethod !== 'delivery' || input.deliveryWindow.trim().length > 120)) throw new DomainError('A delivery window is only accepted for delivery orders')
   if (input.fulfillmentMethod === 'delivery' && !shippingAddress) throw new DomainError('A delivery address is required')
   const cart = await loadAndAssertCartAccess(context, input.cartId, input.guestToken, { allowSubmitted: true, allowExpired: true, trusted })
@@ -135,6 +129,25 @@ async function placePharmacyOrder(input: CheckoutInput, context: Context, truste
   // Past this point a card payment has settled, so the cart is completed even if it expired meanwhile (refusing
   // would capture money with no order). An unpaid manual-tender cart that expired starts again.
   const completingSettledPayment = !manualTender
+  // Order ahead. The pickup time is checked against the pharmacy counter's hours: empty means as soon as possible
+  // while the counter is open, and the first open time while it is closed, so an out-of-hours order is never
+  // refused. A time that is no longer offered is refused only when nothing has been charged yet; once a card has
+  // settled the order is placed for the time the customer chose (or the next open time if that has passed).
+  let pickupAt: string | undefined
+  if (input.fulfillmentMethod === 'pickup') {
+    const location = await context.sudo().query.PharmacyLocation.findOne({ where: { id: cart.location.id }, query: 'timezone hours' })
+    const hours = normalizeWeeklyHours(location?.hours)
+    const requested = input.pickupAt ? new Date(input.pickupAt) : null
+    if (!hours) {
+      // No hours on file: keep any time the customer asked for, within two weeks.
+      if (requested && requested.getTime() > Date.now() - 5 * 60_000 && requested.getTime() < Date.now() + 14 * 86_400_000) pickupAt = requested.toISOString()
+    } else {
+      const checked = checkPickupTime(hours.pharmacy, location?.timezone, hours.closedDates ?? [], input.pickupAt || null)
+      if (checked.ok) pickupAt = checked.pickupAt?.toISOString()
+      else if (manualTender && !trusted) throw new DomainError(checked.message)
+      else pickupAt = requested && requested.getTime() > Date.now() ? requested.toISOString() : defaultPickupTime(hours.pharmacy, location?.timezone, hours.closedDates ?? [])?.toISOString()
+    }
+  }
   if (manualTender && isCartExpired(cart)) throw new DomainError('Cart has expired')
   await withDomainTransaction(context, [`payment-session:${paymentSession.id}`], async (transactionContext) => {
     await transactionContext.sudo().query.PaymentSession.updateOne({

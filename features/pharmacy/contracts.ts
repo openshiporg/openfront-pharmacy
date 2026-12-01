@@ -336,6 +336,8 @@ export type PharmacyOrderQueueProjection = {
   totalAmount: number
   currencyCode: string
   createdAt: string
+  /** Order ahead: the pickup time the customer chose; empty means as soon as possible. */
+  pickupAt?: string | null
   locationName: string
   lineItemCount: number
   hasPrescriptionLines: boolean
