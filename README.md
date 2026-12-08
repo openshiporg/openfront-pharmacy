@@ -14,6 +14,8 @@ Openfront Pharmacy is a self-hostable pharmacy operations and customer-commerce 
 |---|---|
 | **Storefront** | [pharmacy.openship.org](https://pharmacy.openship.org) |
 | **Dashboard** | [pharmacy.openship.org/dashboard](https://pharmacy.openship.org/dashboard) |
+| **User** | `pharmacy@openship.org` |
+| **Password** | `9aXlbZ8p384dVwBXT6vHR3Bb` |
 
 [Learn more →](https://openship.org/products/openfront-pharmacy)
 
