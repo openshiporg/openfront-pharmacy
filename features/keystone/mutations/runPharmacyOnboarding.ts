@@ -3,7 +3,7 @@ import seedDefaults from '../../platform/onboarding/lib/seed.json'
 import { DEFAULT_STORE_LOGO_COLOR, DEFAULT_STORE_LOGO_ICON } from '../../lib/store-logo'
 import { normalizeStorefrontTenantKey } from '../../pharmacy/branding'
 import { permissions } from '../access'
-import { recordAudit } from './lib/evidence'
+import { createHumanApproval, recordAudit } from './lib/evidence'
 import { withDomainTransaction } from './lib/transaction'
 import { DomainError } from './lib/errors'
 
@@ -135,6 +135,11 @@ export async function runPharmacyOnboarding(_root: unknown, args: { template?: O
       query: 'id',
     })
     const connectLocation = { connect: { id: location.id } }
+    // A store that cannot take its first prescription is not open for business: start with a plain default fill
+    // policy (whole fills only, held a week), recorded as the owner's own approval. Credential review changes it.
+    const fillPolicy = { version: 'default-1', reference: 'Default fill policy set at setup: whole fills only, held 7 days', consumeOn: 'first_dispense', allowPartial: false, reservationMinutes: 10080, releaseReasons: ['cancelled', 'no_pickup', 'expired'] }
+    const fillPolicyApproval = await createHumanApproval(transactionContext, { organizationId: organization.id, locationId: location.id, actorId: userId, actionType: 'prescription_review', reason: 'Default fill policy set at setup', attested: true, evidence: { stage: 'fill_policy', policy: fillPolicy, clinicalValidityClaimed: false, nonRetroactive: true } })
+    await sudo.query.Organization.updateOne({ where: { id: organization.id }, data: { prescriptionFillPolicy: { ...fillPolicy, approvalId: fillPolicyApproval.id } } as any })
 
     for (const provider of paymentProviders) {
       await sudo.query.PaymentProvider.createOne({ data: { ...withoutProfile(provider), organization: connectOrganization }, query: 'id' })

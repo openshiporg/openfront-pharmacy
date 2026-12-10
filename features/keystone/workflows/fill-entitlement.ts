@@ -22,7 +22,7 @@ export function parseFillPolicy(value: any): FillPolicy {
     || !Number.isSafeInteger(value.reservationMinutes) || value.reservationMinutes < 1 || value.reservationMinutes > 525600
     || !Array.isArray(value.releaseReasons) || !value.releaseReasons.length
     || value.releaseReasons.some((r: string) => !['cancelled', 'no_pickup', 'expired'].includes(r))) {
-    throw new DomainError("Set the pharmacy's fill policy first.")
+    throw new DomainError("Set the pharmacy's fill policy under Credential review first.")
   }
   return { version: value.version.trim(), reference: value.reference.trim(), consumeOn: 'first_dispense',
     allowPartial: value.allowPartial, reservationMinutes: value.reservationMinutes,

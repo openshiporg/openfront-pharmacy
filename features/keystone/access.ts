@@ -116,7 +116,7 @@ const legacyOrderPaymentBranch = (userId: string) => ({
 const sharedOrganizationPeopleBranch = (userId: string) => ({
   memberships: {
     some: {
-      status: { equals: 'active' },
+      // Any status: a suspended person stays named on the Staff page so the owner can reactivate or revoke them.
       organization: { memberships: { some: { user: byId(userId), status: { equals: 'active' } } } },
     },
   },
