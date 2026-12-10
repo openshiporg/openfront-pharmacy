@@ -30,7 +30,8 @@ export async function createPharmacyPatient(
   const requestFingerprint = digest({ organizationId: args.organizationId, patientNumber, firstName, lastName, dateOfBirth: dateOfBirth.toISOString().slice(0, 10), email: args.email?.trim().toLowerCase() || '', phone: args.phone?.trim() || '', preferredContactMethod: args.preferredContactMethod, address: args.address || null, identityMethod: args.identityMethod.trim(), identityReference: args.identityReference.trim(), reason: args.reason?.trim(), attested: args.attested })
   return withDomainTransaction(context, [`patient-identity:${identityKey}`], async (transactionContext) => {
     const sudo = transactionContext.sudo()
-    const { userId } = await requireTenantMembership(transactionContext, { organizationId: args.organizationId, organizationWide: true })
+    // Any active membership in the pharmacy: patients belong to the pharmacy, not to one location, so a one-store team can chart them.
+    const { userId } = await requireTenantMembership(transactionContext, { organizationId: args.organizationId })
     const existing = (await sudo.query.PatientProfile.findMany({ where: { identityKey: { equals: identityKey } }, take: 1, query: 'id patientNumber requestFingerprint status' }))[0]
     if (existing) {
       if (existing.requestFingerprint !== requestFingerprint) throw new DomainError('Patient identity already exists with different matching data')
@@ -100,7 +101,7 @@ export async function updatePharmacyPatientContact(
     const patient = await sudo.query.PatientProfile.findOne({ where: { id: args.patientId }, query: 'id organizations { id }' })
     if (!patient?.organizations?.length) throw new DomainError('Patient not found')
     const organizationId = patient.organizations[0].id
-    const { userId } = await requireTenantMembership(transactionContext, { organizationId, organizationWide: true })
+    const { userId } = await requireTenantMembership(transactionContext, { organizationId })
     const existingEvent = await sudo.query.AuditEvent.findOne({ where: { eventKey: `patient.contact_updated:${args.idempotencyKey}` }, query: 'id resourceId metadata' })
     if (existingEvent) {
       if (existingEvent.resourceId !== patient.id || existingEvent.metadata?.requestFingerprint !== requestFingerprint) throw new DomainError('Patient contact idempotency key was reused with different input')
@@ -158,7 +159,7 @@ async function recordPatientHistoryEntry(input: ReturnType<typeof transactionInp
     const patient = await sudo.query.PatientProfile.findOne({ where: { id: args.patientId }, query: 'id organizations { id }' })
     if (!patient?.organizations?.length) throw new DomainError('Patient not found')
     const organizationId = patient.organizations[0].id
-    const { userId } = await requireTenantMembership(transactionContext, { organizationId, organizationWide: true })
+    const { userId } = await requireTenantMembership(transactionContext, { organizationId })
     const requestFingerprint = digest({ organizationId, patientId: patient.id, kind, noneKnown, label, reaction: args.reaction?.trim() || '', directions: args.directions?.trim() || '', severity: args.severity || '', source: args.source.trim(), sourceReference: args.sourceReference.trim(), reason: args.reason?.trim(), attested: args.attested })
     const key = `${kind}:${organizationId}:${args.idempotencyKey.trim()}`
     const model = kind === 'allergy' ? sudo.query.PatientAllergy : sudo.query.PatientMedication
