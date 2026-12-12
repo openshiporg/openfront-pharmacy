@@ -1,5 +1,6 @@
 import { keystoneContext } from '../../features/keystone/context'
 import { createYoga } from "graphql-yoga";
+import { useMcpScopeGuard } from '../../features/keystone/mcp-oauth/guard'
 import { stripPrismaDebug } from "../../features/keystone/security/graphql-errors";
 // @ts-ignore
 import processRequest from "graphql-upload/processRequest.js";
@@ -25,6 +26,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       return keystoneContext.withRequest(req, res);
     },
     multipart: false,
-    plugins: [stripPrismaDebug],
+    // MCP OAuth scopes only narrow: read-only tokens can't mutate, no token can manage credentials.
+    plugins: [stripPrismaDebug, useMcpScopeGuard()],
   })(req, res);
 }

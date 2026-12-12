@@ -1,4 +1,5 @@
 // Server-only mail helpers. Not a 'use server' module: these must never be callable as server actions.
+import { originFromHeaders } from "../mcp-oauth/core";
 import { createTransport, getTestMessageUrl } from "nodemailer";
 import { emailButton, emailLayout, emailMuted, emailParagraph, storeNameFromEnv } from "./email-layout";
 
@@ -51,10 +52,7 @@ export function requestOrigin(request?: { headers?: Record<string, string | stri
     const value = request?.headers?.[name]
     return Array.isArray(value) ? value[0] : value
   }
-  const host = header('x-forwarded-host') || header('host')
-  if (!host) return ''
-  const protocol = header('x-forwarded-proto') || (host.startsWith('localhost') ? 'http' : 'https')
-  return `${protocol}://${host}`
+  return originFromHeaders({ get: (name: string) => header(name.toLowerCase()) ?? null }) || ''
 }
 
 /**

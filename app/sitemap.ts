@@ -1,14 +1,14 @@
 import type { MetadataRoute } from 'next'
 import { headers } from 'next/headers'
 
+import { originFromHeaders } from '@/features/keystone/mcp-oauth/core'
 import { fetchCatalogPage, getStorefront } from '@/features/storefront/lib/data/store'
 
 /** The public pages of this store: home, shop, prescription services, privacy notice and each product for sale online. */
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const requestHeaders = await headers()
-  const host = requestHeaders.get('x-forwarded-host') || requestHeaders.get('host')
-  if (!host) return []
-  const origin = `https://${host}`
+  const origin = originFromHeaders(requestHeaders)
+  if (!origin) return []
   const pages: MetadataRoute.Sitemap = ['', '/products', '/prescriptions', '/privacy'].map((path) => ({ url: `${origin}${path}` }))
   const storefront = await getStorefront()
   if (!storefront?.location) return pages

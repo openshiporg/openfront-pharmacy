@@ -28,6 +28,8 @@ import { InventoryLot } from './InventoryLot'
 import { IntegrationWebhookEvent } from './IntegrationWebhookEvent'
 import { InventoryMovement } from './InventoryMovement'
 import { MachineCredential } from './MachineCredential'
+import { OAuthApp } from './OAuthApp'
+import { OAuthToken } from './OAuthToken'
 import { Order } from './Order'
 import { OrderLineItem } from './OrderLineItem'
 import { Organization } from './Organization'
@@ -74,6 +76,8 @@ export const models = {
   InventoryLot,
   InventoryMovement,
   MachineCredential,
+  OAuthApp,
+  OAuthToken,
   Order,
   OrderLineItem,
   Organization,

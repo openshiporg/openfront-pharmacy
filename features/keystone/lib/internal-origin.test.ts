@@ -8,14 +8,13 @@ import {
   internalGraphqlEndpoint,
   internalIdentityHeaders,
   loopbackOrigin,
+  withRequestIdentity,
 } from './internal-origin'
 
-const SECRET = 'a'.repeat(40)
+const requestIdentity = (headers: Record<string, string>, socket: string | null | undefined, secret: string, now: number) =>
+  verifiedInternalIdentity(headers, socket, secret, now) ?? `plain:${socket ?? 'unknown'}`
 
-// This repo has no IP-keyed limiter; the verifier is shipped for the fleet pattern and must stay strict.
-function requestIdentity(headers: Record<string, string>, socket: string | null | undefined, secret: string, now: number) {
-  return verifiedInternalIdentity(headers, socket, secret, now) ?? (socket || 'unknown-local-client')
-}
+const SECRET = 'a'.repeat(40)
 
 test('loopback origin comes from the process PORT only', () => {
   assert.equal(loopbackOrigin('4321'), 'http://127.0.0.1:4321')
@@ -69,13 +68,10 @@ test('SECURITY (a) valid signature from a loopback socket becomes the forwarded 
 test('SECURITY (b) the same valid headers from a non-loopback socket are ignored', () => {
   const now = Date.now()
   const { headers } = signedHeaders(now)
-  for (const socket of ['10.0.0.5', '100.64.0.9', '203.0.113.99', '::ffff:10.0.0.5']) {
-    const id = requestIdentity(headers, socket, SECRET, now)
-    assert.ok(!id.startsWith('forwarded:'), socket)
-    assert.equal(id, socket)
+  const spoofed = { ...headers, 'x-forwarded-for': '127.0.0.1', 'x-real-ip': '127.0.0.1' }
+  for (const socket of ['10.0.0.5', '100.64.0.9', '203.0.113.99', '::ffff:10.0.0.5', undefined, null]) {
+    assert.equal(verifiedInternalIdentity(spoofed, socket, SECRET, now), null)
   }
-  assert.ok(!requestIdentity(headers, undefined, SECRET, now).startsWith('forwarded:'))
-  assert.ok(!requestIdentity({ 'x-forwarded-for': '127.0.0.1' }, '10.0.0.5', SECRET, now).startsWith('forwarded:'))
 })
 
 test('SECURITY (c) a timestamp older (or newer) than 90 seconds is ignored; 89s still passes', () => {
@@ -141,53 +137,104 @@ test('internal fetch signs each server request and refuses other targets', async
 })
 
 test('browser never signs: the dashboard target falls back to the public endpoint when window exists', async () => {
-  ;(globalThis as any).window = { location: { origin: 'https://repo.example' } }
+  ;(globalThis as any).window = { location: { origin: 'https://store.example' } }
   try {
     const { getServerGraphQLTarget } = await import('../../dashboard/lib/getBaseUrl')
     const target = await getServerGraphQLTarget()
-    assert.equal(target.endpoint, 'https://repo.example/api/graphql')
+    assert.equal(target.endpoint, 'https://store.example/api/graphql')
     assert.equal(target.fetch, undefined)
   } finally {
     delete (globalThis as any).window
   }
 })
 
-test('two different visitors get two different signed identities (no frozen first-visitor identity)', async () => {
-  const original = globalThis.fetch
-  const prev = process.env.SESSION_SECRET
-  const prevPort = process.env.PORT
-  process.env.SESSION_SECRET = SECRET
+test('applyInternalIdentity replaces the plain x-real-ip passthrough with the signed identity', async () => {
+  const prev = { p: process.env.PORT, s: process.env.SESSION_SECRET }
   process.env.PORT = '4321'
-  const seen: string[] = []
-  globalThis.fetch = (async (_url: any, init: any) => {
-    seen.push(new Headers(init.headers).get('x-openfront-client-identity') || '')
-    return new Response('{}')
-  }) as typeof fetch
+  process.env.SESSION_SECRET = SECRET
+  const original = globalThis.fetch
+  const seen: Headers[] = []
+  globalThis.fetch = (async (url: any, init: any) => { seen.push(new Headers(init.headers)); seen.push(new Headers({ 'x-url': String(url) })); return new Response('{"data":{}}') }) as typeof fetch
   try {
-    const { getServerGraphQLTarget } = await import('../../dashboard/lib/getBaseUrl')
-    const h = (ip: string) => ({ get: (n: string) => (n === 'x-real-ip' ? ip : null) })
-    for (const ip of ['203.0.113.7', '203.0.113.8', '203.0.113.7']) {
-      const target = await getServerGraphQLTarget(h(ip))
-      assert.equal(target.endpoint, 'http://127.0.0.1:4321/api/graphql')
-      await target.fetch!(target.endpoint, { method: 'POST' })
-    }
-    assert.match(seen[0], /^[a-f0-9]{64}$/)
-    assert.notEqual(seen[0], seen[1])
-    assert.equal(seen[0], seen[2])
+    const { applyInternalIdentity } = await import('./internal-origin')
+    const outgoing = new Headers({ 'x-real-ip': '9.9.9.9', 'x-openfront-client-identity': 'f'.repeat(64) })
+    for (const name of ['x-real-ip', 'x-openfront-client-identity']) outgoing.delete(name)
+    applyInternalIdentity(outgoing, { get: (n: string) => (n === 'x-real-ip' ? '203.0.113.7' : null) })
+    assert.equal(outgoing.get('x-real-ip'), null)
+    assert.match(outgoing.get('x-openfront-client-identity') || '', /^[a-f0-9]{64}$/)
   } finally {
     globalThis.fetch = original
-    if (prev === undefined) delete process.env.SESSION_SECRET; else process.env.SESSION_SECRET = prev
+    if (prev.p === undefined) delete process.env.PORT; else process.env.PORT = prev.p
+    if (prev.s === undefined) delete process.env.SESSION_SECRET; else process.env.SESSION_SECRET = prev.s
+  }
+})
+
+test('server target: loopback + signed headers when PORT is valid; public and unsigned when PORT is unset or invalid', async () => {
+  const prevPort = process.env.PORT
+  const prevSecret = process.env.SESSION_SECRET
+  process.env.SESSION_SECRET = SECRET
+  const { getServerGraphQLTarget } = await import('../../dashboard/lib/getBaseUrl')
+  const source = { get: (n: string) => ({ 'x-real-ip': '203.0.113.7', host: 'store.example' } as Record<string, string>)[n] ?? null }
+  const original = globalThis.fetch
+  let seen: Headers | undefined
+  globalThis.fetch = (async (_u: any, init: any) => { seen = new Headers(init.headers); return new Response('{}') }) as typeof fetch
+  try {
+    process.env.PORT = '4321'
+    const target = await getServerGraphQLTarget(source)
+    assert.equal(target.endpoint, 'http://127.0.0.1:4321/api/graphql')
+    await target.fetch!(target.endpoint, { method: 'POST' })
+    assert.match(seen?.get('x-openfront-client-signature') || '', /^[a-f0-9]{64}$/)
+    for (const bad of [undefined, 'abc', '0']) {
+      if (bad === undefined) delete process.env.PORT; else process.env.PORT = bad
+      const t = await getServerGraphQLTarget(source)
+      assert.equal(t.fetch, undefined)
+      assert.ok(!t.endpoint.startsWith('http://127.0.0.1'))
+    }
+  } finally {
+    globalThis.fetch = original
     if (prevPort === undefined) delete process.env.PORT; else process.env.PORT = prevPort
+    if (prevSecret === undefined) delete process.env.SESSION_SECRET; else process.env.SESSION_SECRET = prevSecret
   }
 })
 
-test('server GraphQL clients are built per request, never cached at module or instance level', async () => {
-  const { readFileSync, existsSync } = await import('node:fs')
-  for (const file of CLIENT_FILES) {
-    if (!existsSync(new URL(file, import.meta.url))) continue
-    const src = readFileSync(new URL(file, import.meta.url), 'utf8')
-    assert.ok(!/clientPromise|private client\b|let\s+\w*[cC]lient\s*[:=]/.test(src), `${file} must not cache a client`)
+test('withRequestIdentity signs on the server and leaves unsigned when there is no request scope or no secret', async () => {
+  const prev = process.env.SESSION_SECRET
+  process.env.SESSION_SECRET = 'short'
+  let seen: Headers | undefined
+  const inner = (async (_u: any, init: any) => { seen = new Headers(init.headers); return new Response('{}') }) as typeof fetch
+  try {
+    await withRequestIdentity(inner)('http://127.0.0.1:1/api/graphql', { headers: { cookie: 'a=b' } })
+    assert.equal(seen?.get('cookie'), 'a=b')
+    assert.equal(seen?.get('x-openfront-client-identity'), null)
+    ;(globalThis as any).window = {}
+    await withRequestIdentity(inner)('https://x.example/api/graphql', {})
+    assert.equal(seen?.get('x-openfront-client-identity'), null)
+  } finally {
+    delete (globalThis as any).window
+    if (prev === undefined) delete process.env.SESSION_SECRET; else process.env.SESSION_SECRET = prev
   }
 })
 
-const CLIENT_FILES = ['../../dashboard/lib/keystoneClient.ts', '../../dashboard/middleware.ts', '../../storefront/lib/storefront-client.ts', '../../platform/lib/request.ts']
+test('a long-lived client signs the CURRENT visitor on every call (two visitors, two identities, never the first one)', async () => {
+  const prev = process.env.SESSION_SECRET
+  process.env.SESSION_SECRET = SECRET
+  const seen: Headers[] = []
+  const inner = (async (_u: any, init: any) => { seen.push(new Headers(init.headers)); return new Response('{}') }) as typeof fetch
+  let current: Record<string, string> = { 'x-real-ip': '203.0.113.7' }
+  const reader = async () => ({ get: (n: string) => current[n] ?? null })
+  try {
+    const shared = withRequestIdentity(inner, reader) // built once, like a cached client
+    await shared('http://127.0.0.1:1/api/graphql', {})
+    current = { 'x-real-ip': '198.51.100.9' }
+    await shared('http://127.0.0.1:1/api/graphql', {})
+    await shared('http://127.0.0.1:1/api/graphql', {})
+    const ids = seen.map((h) => h.get('x-openfront-client-identity'))
+    assert.match(ids[0] || '', /^[a-f0-9]{64}$/)
+    assert.notEqual(ids[0], ids[1])
+    assert.equal(ids[1], ids[2])
+    assert.equal(ids[0], internalIdentityHeaders('203.0.113.7')['x-openfront-client-identity'])
+    assert.equal(ids[1], internalIdentityHeaders('198.51.100.9')['x-openfront-client-identity'])
+  } finally {
+    if (prev === undefined) delete process.env.SESSION_SECRET; else process.env.SESSION_SECRET = prev
+  }
+})

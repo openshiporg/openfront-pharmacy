@@ -15,6 +15,7 @@ import { pooledDatabaseUrl } from './database-url';
 import { throwKeystonePrismaErrors } from './lib/keystonePrismaErrors';
 import { secureFilterAccess } from './security/filter-access'
 import { secureAdminUi } from './security/admin-ui'
+import { withMcpBearerSessions } from './mcp-oauth/session'
 
 function requiredEnv(name: string): string {
   const value = process.env[name]
@@ -196,6 +197,7 @@ export default secureFilterAccess(withAuth(config({
     isAccessAllowed: ({ session }) => permissions.canAccessDashboard({ session }),
     basePath,
   },
-  session: statelessSessions(sessionConfig),
+  // MCP OAuth bearer tokens resolve to the approving user; everything else is unchanged.
+  session: withMcpBearerSessions(statelessSessions(sessionConfig)),
   graphql: { extendGraphqlSchema },
 })))

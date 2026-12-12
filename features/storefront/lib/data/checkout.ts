@@ -7,6 +7,7 @@ import type { PharmacyPaymentProviderOption, PharmacyPaymentSessionResult, Submi
 import { CHECKOUT_POLICY } from '../constants'
 import { storefrontRequest, type StorefrontResult } from '../storefront-client'
 import { sendOrderConfirmationEmail } from '@/features/keystone/lib/mail'
+import { originFromHeaders } from '@/features/keystone/mcp-oauth/core'
 import { getStoredCart, removeStoredCart } from './cookies'
 import { getStorefront } from './store'
 import { retrieveCart } from './cart'
@@ -82,12 +83,11 @@ async function submit(input: PlaceOrderInput, paymentSessionId: string): Promise
 async function sendConfirmation(to: string, order: PlacedOrder) {
   try {
     const requestHeaders = await headers()
-    const host = requestHeaders.get('x-forwarded-host') || requestHeaders.get('host')
-    if (!host) return
-    const protocol = requestHeaders.get('x-forwarded-proto') || (host.startsWith('localhost') ? 'http' : 'https')
+    const origin = originFromHeaders(requestHeaders)
+    if (!origin) return
     const params = new URLSearchParams({ orderId: order.orderId, ...(order.guestOrderToken ? { token: order.guestOrderToken } : {}) })
     const storefront = await getStorefront()
-    await sendOrderConfirmationEmail({ to, orderNumber: order.orderNumber, storeName: storefront?.brand.displayName || 'Pharmacy', url: `${protocol}://${host}/order-status?${params}` })
+    await sendOrderConfirmationEmail({ to, orderNumber: order.orderNumber, storeName: storefront?.brand.displayName || 'Pharmacy', url: `${origin}/order-status?${params}` })
   } catch {
     console.error('Order confirmation email failed')
   }
