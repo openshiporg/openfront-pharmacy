@@ -1,4 +1,4 @@
-![openfront-pharmacy](.github/logo.svg)
+![openfront-pharmacy](https://github.com/user-attachments/assets/0cb17034-16b4-4a15-8534-e2ebed794f25)
 
 [![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2Fopenshiporg%2Fopenfront-pharmacy&env=DATABASE_URL%2CSESSION_SECRET)
 
