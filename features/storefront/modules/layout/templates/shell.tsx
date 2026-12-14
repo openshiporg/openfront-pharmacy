@@ -5,7 +5,7 @@ import { usePathname } from 'next/navigation'
 
 /** Pages laid out as a catalogue: the store rail on the left with the header beside it. */
 export function isRailPath(pathname: string) {
-  return pathname === '/' || pathname === '/products'
+  return pathname === '/products'
 }
 
 export function StoreShell({ railHeader, plainHeader, sidebar, footer, children }: { railHeader: ReactNode; plainHeader: ReactNode; sidebar: ReactNode; footer: ReactNode; children: ReactNode }) {

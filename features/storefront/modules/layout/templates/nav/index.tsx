@@ -9,7 +9,7 @@ import { categoryLabel } from '../../../../lib/categories'
 import { formatAddress } from '../../../../lib/money'
 import type { StoreCategory } from '../../../../lib/data/store'
 import { MobileMenu } from './mobile-menu'
-import { PRESCRIPTION_LINKS, categoryHref } from './links'
+import { ACCOUNT_LINKS, PRESCRIPTION_LINKS, categoryHref } from './links'
 
 export { NAV_LINKS } from './links'
 
@@ -43,10 +43,10 @@ export function HeaderSearch({ placeholder = 'Search for medications, vitamins, 
 }
 
 /** A header menu that opens on hover or keyboard focus. */
-function Dropdown({ label, href, children }: { label: string; href: string; children: React.ReactNode }) {
+function Dropdown({ label, href, children, alignEnd }: { label: React.ReactNode; href: string; children: React.ReactNode; alignEnd?: boolean }) {
   return <div className="group/menu relative">
     <Link href={href} className="rx-serif inline-flex min-h-10 items-center gap-1 whitespace-nowrap text-[16px] text-foreground hover:text-primary">{label}<ChevronDown aria-hidden="true" className="size-3.5 transition-transform group-focus-within/menu:rotate-180 group-hover/menu:rotate-180" /></Link>
-    <div className="invisible absolute left-1/2 top-full z-40 min-w-56 -translate-x-1/2 pt-1 opacity-0 transition-opacity duration-150 group-focus-within/menu:visible group-focus-within/menu:opacity-100 group-hover/menu:visible group-hover/menu:opacity-100">
+    <div className={`invisible absolute top-full z-40 min-w-56 pt-1 opacity-0 transition-opacity duration-150 group-focus-within/menu:visible group-focus-within/menu:opacity-100 group-hover/menu:visible group-hover/menu:opacity-100 ${alignEnd ? 'right-0' : 'left-1/2 -translate-x-1/2'}`}>
       <div className="rx-panel grid p-1.5 shadow-[0_0_0_1px_var(--rx-rule),0_12px_28px_-12px_var(--rx-shadow)]">{children}</div>
     </div>
   </div>
@@ -108,22 +108,25 @@ export default function Nav({ brand, location, cartCount, categories, signedIn, 
         </div>
       </div>
       : <div className="hidden border-b border-[var(--rx-rule)] bg-card lg:block">
-        <div className="mx-auto flex max-w-[90rem] items-center gap-8 px-8 pt-1.5 xl:px-16">
-          <StoreBrand name={brand.displayName} logoIcon={brand.logoIcon} logoColor={brand.logoColor} className="shrink-0" />
-          <div className="flex min-w-0 items-center gap-6 text-[15px] text-foreground/80">
-            {location && <Link href="/prescriptions#location" className="inline-flex min-w-0 items-center gap-1.5 hover:text-primary"><MapPin aria-hidden="true" className="size-4 shrink-0" strokeWidth={1.7} /><span className="truncate">{typeof location.address?.line1 === 'string' ? location.address.line1 : location.name}</span><ChevronDown aria-hidden="true" className="size-3.5" /></Link>}
-            {hours && <span className="hidden items-center gap-1.5 whitespace-nowrap xl:inline-flex"><Clock aria-hidden="true" className="size-4" strokeWidth={1.7} />{hours}</span>}
+        <div className="bg-[var(--rx-hero)] text-white">
+          <div className="mx-auto flex min-h-10 max-w-7xl items-center gap-6 px-8 text-sm">
+            {location && <Link href="/prescriptions#location" className="inline-flex min-w-0 items-center gap-2 hover:underline"><MapPin aria-hidden="true" className="size-4 shrink-0" /><span className="truncate">{address || location.name}</span></Link>}
+            {hours && <span className="inline-flex items-center gap-2 whitespace-nowrap"><Clock aria-hidden="true" className="size-4" />{hours}</span>}
+            <div className="ml-auto flex items-center gap-6 whitespace-nowrap">
+              {phone && <a href={`tel:${phone}`} className="inline-flex items-center gap-2 hover:underline"><Phone aria-hidden="true" className="size-4" />{phone}</a>}
+              <Link href="/order-status" className="hover:underline">Track order</Link>
+            </div>
           </div>
-          <HeaderSearch className="w-full max-w-[26rem] flex-1" />
-          {phone && <a href={`tel:${phone}`} className="hidden items-center gap-2.5 whitespace-nowrap xl:inline-flex"><Phone aria-hidden="true" className="size-6 text-primary" strokeWidth={1.6} /><span className="grid leading-tight"><span className="text-[13px] text-muted-foreground">Questions?</span><span className="rx-num rx-serif text-[19px] text-primary">{phone}</span></span></a>}
-          <Link href="/account" className="ml-auto inline-flex min-h-11 items-center gap-1.5 whitespace-nowrap text-[15px] hover:text-primary"><UserRound aria-hidden="true" className="size-[18px]" strokeWidth={1.7} />{signedIn ? 'Account' : 'Sign in'}</Link>
-          <CartLink cartCount={cartCount} />
         </div>
-        <div className="mx-auto flex max-w-[90rem] items-center gap-10 px-8 pb-1 xl:px-16">
-          <Link href="/" className="rx-serif inline-flex min-h-10 items-center text-[16px] hover:text-primary">Home</Link>
-          <Link href="/products" className="rx-serif inline-flex min-h-10 items-center text-[16px] hover:text-primary">Products</Link>
+        <div className="mx-auto flex max-w-7xl items-center gap-3 px-8 py-4 xl:gap-8">
+          <StoreBrand name={brand.displayName} logoIcon={brand.logoIcon} logoColor={brand.logoColor} className="shrink-0" />
           <PrimaryNav categories={categories} location={location} phone={phone} />
-          <Link href="/order-status" className="rx-serif inline-flex min-h-10 items-center text-[16px] hover:text-primary">Track order</Link>
+          <HeaderSearch placeholder="Search products" className="ml-auto min-w-0 max-w-xs flex-1" />
+          <Dropdown href="/account" alignEnd label={<><UserRound aria-hidden="true" className="size-5" strokeWidth={1.7} />{signedIn ? 'Account' : 'Sign in'}</>}>
+            <MenuItem href="/account">{signedIn ? 'Account' : 'Sign in or create account'}</MenuItem>
+            {ACCOUNT_LINKS.map((link) => (signedIn || link.href !== '/account/profile') && <MenuItem key={link.href} href={link.href}>{link.label}</MenuItem>)}
+          </Dropdown>
+          <CartLink cartCount={cartCount} />
         </div>
       </div>}
   </header>

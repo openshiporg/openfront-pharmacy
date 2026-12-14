@@ -6,7 +6,7 @@ import { categoryLabel } from '../../../../lib/categories'
 import type { StoreCategory } from '../../../../lib/data/store'
 import { categoryHref } from './links'
 
-const itemClass = 'rx-serif flex min-h-8 items-center gap-2.5 rounded-2xl text-[16px] leading-tight lg:min-h-[24px] lg:text-[14px] text-foreground hover:text-primary max-lg:min-h-11'
+const itemClass = 'rx-serif flex min-h-8 items-center !justify-start gap-2.5 rounded-2xl text-[16px] leading-tight lg:min-h-[24px] lg:text-[14px] text-foreground hover:text-primary max-lg:min-h-11'
 const iconClass = 'size-4 shrink-0 text-primary'
 
 function Group({ title, children }: { title?: string; children: React.ReactNode }) {
@@ -38,12 +38,12 @@ export function SideMenu({ categories, phone, signedIn, onNavigate, drawer = fal
       {item('/prescriptions#location', <Clock aria-hidden="true" strokeWidth={1.6} className={iconClass} />, 'Store hours')}
       {phone && <li><a href={`tel:${phone}`} onClick={onNavigate} className={itemClass}><Phone aria-hidden="true" strokeWidth={1.6} className={iconClass} />Call store</a></li>}
     </Group>
-    {(!drawer || signedIn) && <Group title="Account">
+    <Group title="Account">
       {!drawer && item('/account', <UserRound aria-hidden="true" strokeWidth={1.6} className={iconClass} />, signedIn ? 'Account' : 'Sign in or create account')}
       {item('/account#account-orders', <History aria-hidden="true" strokeWidth={1.6} className={iconClass} />, 'Order history')}
       {item('/account#account-prescriptions', <FileClock aria-hidden="true" strokeWidth={1.6} className={iconClass} />, 'Prescription history')}
       {signedIn && item('/account/profile', <UserRoundCog aria-hidden="true" strokeWidth={1.6} className={iconClass} />, 'Profile')}
-    </Group>}
+    </Group>
     {phone && <div className="rounded-2xl border border-dashed border-primary/45 bg-accent/60 p-4">
       <p className="rx-serif text-[19px] leading-tight">Need help?</p>
       <p className="mt-1 text-[14px] text-muted-foreground">Our pharmacists are here for you.</p>

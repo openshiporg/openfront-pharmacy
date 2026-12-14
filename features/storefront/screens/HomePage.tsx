@@ -1,7 +1,7 @@
 import type { Metadata } from 'next'
 import Image from 'next/image'
 import Link from 'next/link'
-import { ArrowRight, ClipboardList, PackageSearch, Phone, ShieldCheck, Store, Truck } from 'lucide-react'
+import { ArrowRight, ArrowRightLeft, History, PackageSearch, Phone, Store, Truck } from 'lucide-react'
 
 import type { PublicPharmacyLocationProjection } from '@/features/pharmacy/contracts'
 import { CategoryIcon } from '../components/CategoryIcon'
@@ -9,7 +9,7 @@ import { OpenNow } from '../components/LocationHours'
 import { LocationPicker } from '../components/LocationPicker'
 import { ProductCard } from '../components/ProductCard'
 import { ProductGrid } from '../components/ProductGrid'
-import { Dot, buttonClass, outlineButtonClass } from '../components/rx-ui'
+import { Dot, buttonClass } from '../components/rx-ui'
 import { categoryLabel } from '../lib/categories'
 import { retrieveCart } from '../lib/data/cart'
 import { fetchCatalogPage, getStorefront, getStorefrontCatalog, getStorefrontCategories, type Storefront } from '../lib/data/store'
@@ -52,9 +52,10 @@ export async function StoreCatalog({ storefront, title, eyebrow, category = null
 }
 
 function serviceLine(location: PublicPharmacyLocationProjection) {
-  if (location.pickupEnabled && location.deliveryEnabled) return { icon: Truck, title: 'Pickup or delivery', detail: `Order online from ${location.name}` }
-  if (location.deliveryEnabled) return { icon: Truck, title: 'Delivery available', detail: `Order online from ${location.name}` }
-  return { icon: Store, title: 'Order online, pick up in store', detail: `Ready at ${location.name}` }
+  if (!location.onlineOrderingEnabled) return { icon: Store, title: 'Online ordering is off at this pharmacy' }
+  if (location.pickupEnabled && location.deliveryEnabled) return { icon: Truck, title: 'Pickup or delivery' }
+  if (location.deliveryEnabled) return { icon: Truck, title: 'Delivery available' }
+  return { icon: Store, title: location.pickupEnabled ? 'Order online, pick up in store' : location.name }
 }
 
 export async function HomePage() {
@@ -68,69 +69,57 @@ export async function HomePage() {
   const service = serviceLine(location)
   const headline = brand.tagline || brand.displayName
 
-  const trust = [
-    { icon: ShieldCheck, title: 'Licensed pharmacists', detail: phone ? `Questions? Call ${phone}.` : 'Ask us at the counter.' },
-    { icon: service.icon, title: service.title, detail: service.detail },
-    { icon: PackageSearch, title: 'Track every order', detail: 'Order status online, any time.' },
-    { icon: ClipboardList, title: 'Prescriptions online', detail: 'Refill, transfer and track online.' },
+  const actions = [
+    { label: 'Transfer prescription', href: '/prescriptions#transfer', icon: ArrowRightLeft },
+    { label: 'Prescription history', href: '/account#account-prescriptions', icon: History },
+    { label: 'Track an order', href: '/order-status', icon: PackageSearch },
   ]
 
-  return <>
-    {/* Hero */}
-    <div className="px-4 pt-4 lg:p-0">
-      <section aria-labelledby="home-title" className="relative overflow-hidden rounded-[28px] bg-[var(--rx-hero)] lg:rounded-none lg:bg-[var(--rx-wash)]">
-        <div className="absolute inset-y-0 left-[52%] right-0 lg:left-auto lg:w-[60%]">
-          <Image src={brand.heroUrl || "/storefront/hero-pharmacist.jpg"} alt="" fill priority sizes="(max-width: 1024px) 50vw, 55vw" className="object-cover object-[100%_25%] lg:object-[70%_30%]" />
-          <div className="absolute inset-0 bg-gradient-to-r from-[var(--rx-hero)] to-transparent to-[22%] lg:via-[color-mix(in_oklch,var(--rx-wash)_35%,transparent)] lg:via-25% lg:from-[var(--rx-wash)] lg:to-transparent lg:to-60%" />
+  return <div className="mx-auto max-w-7xl px-4 pb-14 pt-4 sm:px-8 lg:pt-8">
+    <section aria-labelledby="home-title" className="rx-welcome grid overflow-hidden rounded-3xl md:grid-cols-2">
+      <div className="flex flex-col items-start justify-center px-6 py-7 sm:p-9 xl:px-14 xl:py-9">
+        <p className="flex items-center gap-2 text-sm font-medium text-primary sm:text-base"><service.icon aria-hidden="true" className="size-5" />{service.title}</p>
+        <h1 id="home-title" className="rx-editorial mt-4 max-w-[12ch] text-balance text-[2.9rem] sm:text-[3.5rem] xl:text-[4.25rem]">{headline}</h1>
+        <p className="mt-4 max-w-[39ch] text-base leading-relaxed text-foreground/80 lg:text-lg">Manage prescriptions and shop for everyday essentials at {location.name}.</p>
+        <div className="mt-6 flex flex-wrap items-center gap-x-4 gap-y-2 sm:gap-x-7">
+          <Link href="/account#account-prescriptions" className={buttonClass}>Refill prescription</Link>
+          <Link href="/products" className="inline-flex min-h-12 items-center gap-2 font-semibold text-primary hover:underline">Shop OTC<ArrowRight aria-hidden="true" className="size-4" /></Link>
         </div>
-        <div className="relative flex min-h-[236px] max-w-[58%] flex-col justify-center py-6 pl-5 text-white sm:min-h-[340px] sm:pl-8 lg:min-h-0 lg:max-w-[44rem] lg:px-8 lg:py-4 lg:text-foreground xl:px-12">
-          <h1 id="home-title" className="rx-display text-balance text-[1.75rem] leading-[1.08] sm:text-[2.5rem] lg:max-w-[22ch] lg:text-[2.25rem] xl:text-[2.4rem]">{headline}</h1>
-          <p className="mt-2 text-[15px] leading-snug text-white/90 lg:mt-1.5 lg:max-w-[48ch] lg:rx-serif lg:text-[17px] lg:text-foreground/85"><span className="lg:hidden">Refills and everyday health.</span><span className="max-lg:hidden">Prescriptions, refills and everyday health products from {location.name}.</span></p>
-          <div className="mt-4 flex flex-col items-start gap-1 lg:mt-3 lg:flex-row lg:items-center lg:gap-3">
-            <Link href="/account#account-prescriptions" className={`${buttonClass} whitespace-nowrap max-lg:min-h-11 max-lg:bg-white max-lg:px-5 max-lg:text-[15px] max-lg:text-[oklch(0.26_0.03_205)] lg:min-h-9 lg:px-4 lg:text-[15px]`}>Refill prescription</Link>
-            <Link href="/products" className={`${outlineButtonClass} whitespace-nowrap max-lg:min-h-11 max-lg:bg-transparent max-lg:px-0 max-lg:text-[15px] max-lg:font-medium max-lg:text-white max-lg:underline max-lg:underline-offset-4 max-lg:shadow-none lg:min-h-9 lg:px-4 lg:text-[15px]`}>Shop OTC products</Link>
-          </div>
-          <p className="mt-2 hidden items-start gap-2 lg:flex"><service.icon aria-hidden="true" strokeWidth={1.6} className="mt-0.5 size-5 text-primary" /><span><span className="rx-serif block text-[16px] leading-tight">{service.title}</span><span className="text-[13px] text-muted-foreground">{service.detail}</span></span></p>
-        </div>
-      </section>
-    </div>
+      </div>
+      <div className="relative min-h-48 overflow-hidden sm:min-h-64 md:rounded-l-[45%_90%]">
+        <Image src={brand.heroUrl || '/storefront/hero-pharmacist.jpg'} alt="" fill priority sizes="(max-width: 768px) 100vw, 610px" className="object-cover object-[50%_31%]" />
+      </div>
+    </section>
 
     {/* Phone only: today's hours and the phone number on one line. */}
-    {(location.hours || phone) && <p className="flex min-h-11 items-center justify-between gap-3 px-5 pt-2 lg:hidden">
+    {(location.hours || phone) && <p className="flex min-h-11 items-center justify-between gap-3 pt-2 lg:hidden">
       {location.hours ? <OpenNow week={location.hours.pharmacy} timezone={location.timezone} label="Pharmacy" /> : <span />}
       {phone && <a href={`tel:${phone}`} className="inline-flex min-h-11 shrink-0 items-center gap-1.5 text-[14px] font-medium text-primary"><Phone aria-hidden="true" strokeWidth={1.7} className="size-4" />Call</a>}
     </p>}
 
-    {/* Featured products */}
-    {featured.length > 0 && <section aria-labelledby="featured-title" className="px-4 pt-4 lg:px-8 lg:pt-5 xl:px-12">
+    <nav aria-label="Pharmacy services" className="mt-3 grid divide-y divide-border border-y border-border sm:mt-6 sm:grid-cols-3 sm:divide-x sm:divide-y-0">
+      {actions.map(({ label, icon: Icon, href }) => <Link key={href} href={href} className="group flex items-center gap-3 py-3 font-medium hover:text-primary sm:px-4 sm:py-5 lg:px-7 lg:text-lg">
+        <span className="grid size-10 shrink-0 place-items-center rounded-full bg-[var(--rx-wash)] text-primary lg:size-12"><Icon aria-hidden="true" strokeWidth={1.6} className="size-5 lg:size-6" /></span>
+        {label}<ArrowRight aria-hidden="true" className="ml-auto size-5 shrink-0 text-primary transition-transform group-hover:translate-x-1" />
+      </Link>)}
+    </nav>
+    {featured.length > 0 && <section aria-labelledby="featured-title" className="pt-8 sm:pt-12">
       <div className="flex items-baseline justify-between gap-3">
-        <h2 id="featured-title" className="rx-display text-[1.5rem] sm:text-[2rem] lg:text-[1.75rem]">Featured products</h2>
+        <h2 id="featured-title" className="rx-editorial text-[1.75rem] sm:text-[2.6rem]">Featured products</h2>
         <Link href="/products" className="rx-serif inline-flex min-h-11 items-center gap-1.5 whitespace-nowrap text-[15px] text-primary hover:underline lg:text-[17px]">View all<span className="hidden lg:inline"> products</span><ArrowRight aria-hidden="true" className="hidden size-4 lg:block" /></Link>
       </div>
-      <ul className="mt-1 grid grid-cols-2 gap-3 lg:mt-2 lg:grid-cols-4 lg:gap-5">
+      <ul className="mt-4 grid grid-cols-2 gap-4 lg:mt-6 lg:grid-cols-4 lg:gap-6">
         {featured.map((product) => <li key={product.id} className="flex min-w-0"><ProductCard product={product} locationId={location.id} orderingEnabled={location.onlineOrderingEnabled} className="w-full" /></li>)}
       </ul>
     </section>}
 
-    {/* Phone only: departments (the desktop rail carries these). */}
-    {categories.length > 0 && <nav aria-labelledby="departments-title" className="px-4 pt-8 lg:hidden">
-      <h2 id="departments-title" className="rx-display text-[1.5rem] sm:text-[2rem]">Shop by department</h2>
-      <ul className="mt-2 grid grid-cols-2 gap-x-4 sm:grid-cols-3">
-        {categories.map((entry) => <li key={entry.value} className="border-b border-[var(--rx-rule)]"><Link href={categoryHref(entry.value)} className="flex min-h-12 items-center gap-2.5 text-[15px] leading-tight"><CategoryIcon category={entry.value} />{categoryLabel(entry.value)}</Link></li>)}
+    {categories.length > 0 && <nav aria-labelledby="departments-title" className="pt-10 sm:pt-14">
+      <h2 id="departments-title" className="rx-editorial text-[1.75rem] sm:text-[2.6rem]">Shop by department</h2>
+      <ul className="mt-5 grid grid-cols-2 gap-x-6 sm:grid-cols-3 lg:grid-cols-4">
+        {categories.map((entry) => <li key={entry.value} className="border-b border-[var(--rx-rule)]"><Link href={categoryHref(entry.value)} className="flex min-h-12 items-center !justify-start gap-2.5 text-[15px] leading-tight"><CategoryIcon category={entry.value} />{categoryLabel(entry.value)}</Link></li>)}
       </ul>
     </nav>}
-
-    {/* Trust strip */}
-    <section aria-label="Why shop with us" className="mt-8 border-y border-[var(--rx-rule)] bg-[var(--rx-wash)] lg:mt-6">
-      <ul className="grid gap-x-5 gap-y-4 px-5 py-5 sm:grid-cols-2 lg:grid-cols-4 lg:px-8 lg:py-3 xl:px-12">
-        {trust.map(({ icon: Icon, title, detail }) => <li key={title} className="flex items-start gap-3 lg:items-center lg:gap-2.5">
-          <Icon aria-hidden="true" strokeWidth={1.4} className="size-9 shrink-0 text-primary lg:size-7" />
-          <span className="min-w-0"><span className="rx-serif block text-[18px] leading-tight lg:text-[15px]">{title}</span><span className="block text-[14px] text-muted-foreground lg:text-[12.5px] lg:leading-snug">{detail}</span></span>
-        </li>)}
-      </ul>
-    </section>
-
-  </>
+  </div>
 }
 
 export default HomePage

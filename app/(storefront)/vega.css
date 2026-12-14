@@ -1,5 +1,5 @@
-/* Store theme: calm clinical-modern. Soft mint ground and teal surfaces, deep teal-black text, teal
-   pill buttons, one rounded sans (Figtree) for everything, soft rounded shapes and airy spacing.
+/* Store theme: calm clinical-modern. Warm paper ground and teal surfaces, deep teal-black text, teal
+   pill buttons, Figtree with editorial serif headlines, soft rounded shapes and airy spacing.
    The store's own logo mark keeps its own colour (features/storefront/lib/rx-brand.ts). Red is kept
    only for real errors. */
 .storefront-brand {
@@ -8,7 +8,8 @@
   --font-geist-sans: var(--rx-font-sans), ui-sans-serif, system-ui, sans-serif;
   --font-geist-mono: var(--rx-font-sans), ui-sans-serif, system-ui, sans-serif;
 
-  --background: oklch(0.985 0.008 185);
+  --background: #fdfcf8;
+  --rx-garden: #e2efde;
   --foreground: oklch(0.26 0.03 205);
   --card: oklch(1 0 0);
   --card-foreground: oklch(0.26 0.03 205);
@@ -51,6 +52,7 @@
 .dark .storefront-brand,
 .storefront-brand.dark {
   --background: oklch(0.18 0.018 205);
+  --rx-garden: #173a32;
   --foreground: oklch(0.94 0.012 190);
   --card: oklch(0.225 0.022 203);
   --card-foreground: oklch(0.94 0.012 190);
@@ -95,6 +97,14 @@
 }
 .storefront-brand .rx-display { font-weight: 600; letter-spacing: -0.025em; }
 .storefront-brand .rx-display { line-height: 1.05; }
+.storefront-brand .rx-editorial {
+  font-family: Georgia, 'Times New Roman', serif;
+  font-weight: 400;
+  line-height: 1.03;
+  letter-spacing: -0.02em;
+  overflow-wrap: break-word;
+}
+.storefront-brand .rx-welcome { background: var(--rx-garden); }
 .storefront-brand .rx-gold { color: var(--rx-gold); }
 
 /* Small section label in uppercase, as in the sidebar. */
