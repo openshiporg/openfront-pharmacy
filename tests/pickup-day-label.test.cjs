@@ -1,8 +1,16 @@
 const test = require('node:test')
 const assert = require('node:assert/strict')
-const {stripTypeScriptTypes} = require('node:module')
+const ts = require('typescript')
+function transpile(source) {
+  const { outputText, diagnostics } = ts.transpileModule(source, {
+    compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.None },
+    reportDiagnostics: true,
+  })
+  assert.deepEqual(diagnostics, [])
+  return outputText
+}
 const source = require('node:fs').readFileSync('features/pharmacy/pickup-slots.ts','utf8')
-const pickupDayLabel = Function(stripTypeScriptTypes(source.replace(/^import type .*$/gm,'').replace(/^export /gm,''))+'\nreturn pickupDayLabel')()
+const pickupDayLabel = Function(transpile(source.replace(/^import type .*$/gm,'').replace(/^export /gm,''))+'\nreturn pickupDayLabel')()
 const zone = 'America/New_York'
 for (const [now,slot,label] of [
  ['2026-03-08T04:40Z','2026-03-08T15:00Z','Tomorrow'],
