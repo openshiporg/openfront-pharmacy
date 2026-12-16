@@ -114,14 +114,21 @@ export function checkPickupTime(week: DayHours[], timeZone: string | null | unde
   return { ok: true, pickupAt: at }
 }
 
-const dayKey = (at: Date, zone: string) => new Intl.DateTimeFormat('en-CA', { timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(at)
+// Advance a local YYYY-MM-DD calendar date independently of the length of that day.
+function calendarDate(date: string, offset: number) {
+  const value = new Date(date + 'T00:00:00Z')
+  value.setUTCDate(value.getUTCDate() + offset)
+  return value.toISOString().slice(0, 10)
+}
 
 /** "Today", "Tomorrow" or "Sat, Dec 5", on the location's calendar. */
 export function pickupDayLabel(at: Date | string, timeZone: string | null | undefined, now = new Date()) {
   const zone = safeZone(timeZone)
-  const key = dayKey(new Date(at), zone)
-  if (key === dayKey(now, zone)) return 'Today'
-  if (key === dayKey(new Date(now.getTime() + 86_400_000), zone)) return 'Tomorrow'
+  const read = clockReader(zone)
+  const key = read(new Date(at)).date
+  const today = read(now).date
+  if (key === today) return 'Today'
+  if (key === calendarDate(today, 1)) return 'Tomorrow'
   return new Intl.DateTimeFormat('en-US', { timeZone: zone, weekday: 'short', month: 'short', day: 'numeric' }).format(new Date(at))
 }
 
