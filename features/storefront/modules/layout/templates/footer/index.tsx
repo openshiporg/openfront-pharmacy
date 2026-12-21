@@ -28,7 +28,12 @@ function Column({ title, children, className }: { title: string; children: React
 const linkClass = 'rx-serif inline-flex min-h-8 items-center text-[16px] text-foreground/80 hover:text-primary max-md:min-h-11 max-md:min-w-11 lg:min-h-[20px] lg:text-[13.5px]'
 
 export default function Footer({ brand, location, categories = [] }: { brand: Pick<PublicPharmacyOperatorBrandProjection, 'displayName' | 'tagline' | 'logoIcon' | 'logoColor' | 'supportEmail' | 'supportPhone'>; location?: Pick<PublicPharmacyLocationProjection, 'name' | 'address' | 'phone' | 'hours' | 'timezone'> | null; categories?: StoreCategory[] }) {
-  const address = formatAddress(location?.address)
+  const fields = location?.address
+  const address = formatAddress(fields)
+  const present = (value: unknown) => typeof value === 'string' && value.trim() !== ''
+  const directions = present(fields?.line1) && (present(fields?.city) || present(fields?.postalCode))
+    ? `https://www.google.com/maps/dir/?${new URLSearchParams({ api: '1', destination: address })}`
+    : null
   const phone = location?.phone || brand.supportPhone
   return <footer className="mt-auto border-t border-[var(--rx-rule)] bg-background">
     <div className="mx-auto grid max-w-6xl grid-cols-2 gap-x-6 gap-y-8 px-5 py-10 sm:px-8 lg:grid-cols-[1.5fr_1fr_1fr_1.3fr] lg:py-4">
@@ -45,7 +50,7 @@ export default function Footer({ brand, location, categories = [] }: { brand: Pi
       <Column title="Contact us" className="col-span-2 min-w-0 sm:col-span-1">
         {phone && <li><a href={`tel:${phone}`} className={`${linkClass} gap-2`}><Phone aria-hidden="true" strokeWidth={1.7} className="size-4 text-primary" /><span className="rx-num">{phone}</span></a></li>}
         {brand.supportEmail && <li><a href={`mailto:${brand.supportEmail}`} className={`${linkClass} gap-2 break-all`}><Mail aria-hidden="true" strokeWidth={1.7} className="size-4 shrink-0 text-primary" />{brand.supportEmail}</a></li>}
-        {address && <li className="rx-serif flex gap-2 py-1 text-[16px] text-foreground/80 lg:py-0.5 lg:text-[14px]"><MapPin aria-hidden="true" strokeWidth={1.7} className="mt-1 size-4 shrink-0 text-primary" />{address}</li>}
+        {address && <li className="rx-serif flex gap-2 py-1 text-[16px] text-foreground/80 lg:py-0.5 lg:text-[14px]"><MapPin aria-hidden="true" strokeWidth={1.7} className="mt-1 size-4 shrink-0 text-primary" />{directions ? <a href={directions} rel="noreferrer" aria-label={`Directions to ${address}`} className="underline underline-offset-4 hover:text-primary">{address}</a> : address}</li>}
       </Column>
     </div>
     <div className="border-t border-[var(--rx-rule)]">
